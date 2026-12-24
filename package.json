@@ -1,0 +1,26 @@
+{
+  "name": "airport-runway-demo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --open",
+    "start": "vite --open",
+    "build": "vite build",
+    "preview": "vite preview --open",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:shots": "node scripts/check-shots.mjs",
+    "check:fps": "node scripts/check-fps.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
