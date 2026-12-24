@@ -224,6 +224,29 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 | 6 | Photo mode, MP4 export, finished film | Film plays from start to finish with no damaged frames |
 | 7 | Tuning, `README.md` | 30 fps or better in every view; full verification passes |
 
+**Status**
+
+| Step | State |
+|---|---|
+| 0 | Done |
+| 1 | Pictures ready for review in `review/step1/index.html`. **Waiting for approval.** |
+| 2 to 7 | Not started |
+
+Measured in step 1 on this PC (Intel UHD 620, 1920 × 1080, 5 aircraft):
+
+| View | Live | Film quality, per frame |
+|---|---|---|
+| Close-up | 36 fps | 1.3 s (64 renders) |
+| Sunset | 35 fps | 1.3 s (64 renders) |
+| Straight down | 33 fps | 0.7 s (32 renders, 1380 × 1080) |
+| Aerial | 31 fps | 1.1 s (32 renders) |
+
+- Earlier runs the same day, before the last optimisations, gave 22 to 34 fps. The PC itself also ran slower then, so expect some variation.
+- At 1.3 s per frame, a 30-second film takes about 20 minutes to render.
+- The aerial view has the least room to spare. Simpler far-away aircraft (step 3) should help it.
+- Trees, farmland and hills were brought forward from step 4, because the horizon looked empty without them.
+- The runway, taxiway and building positions in section A were adjusted slightly against the photo. `src/sim/layout.ts` holds the final values.
+
 After each step I update `PLAN.md` and show pictures of the result.
 
 ## F. Risks

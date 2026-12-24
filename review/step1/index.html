@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo: first pictures</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; --orange: #d9680b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .pick { display: flex; gap: 8px; margin: 0 0 12px; }
+  button { font: inherit; font-size: 15px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); font-weight: 600; }
+  button:focus-visible { outline: 3px solid #8fb8e8; outline-offset: 2px; }
+  ol { max-width: 70ch; padding-left: 22px; }
+  li { margin-bottom: 10px; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Airport demo: first pictures</h1>
+  <p class="soft">Everything here was drawn by the demo itself on this PC. The aircraft stand still for now. Moving traffic comes next, once you are happy with the look.</p>
+
+  <h2>Nathan's drawing and the airport</h2>
+  <p>Same view, same framing. The demo picture uses colours close to the pencils.</p>
+  <div class="pair">
+    <figure><img src="../../reference/sketch.jpg" alt="Nathan's pencil drawing of the airport, seen from above"><figcaption>The drawing</figcaption></figure>
+    <figure>
+      <img id="top" src="sketch-film-c1.png" alt="The demo airport seen from straight above, matching the drawing">
+      <figcaption>The demo</figcaption>
+      <div class="pick" style="margin-top:10px" data-for="top"><button data-src="sketch-film-c1.png" aria-pressed="true">Pencil colours</button><button data-src="sketch-film.png" aria-pressed="false">Real-life colours</button></div>
+    </figure>
+  </div>
+
+  <h2>Landing at sunset</h2>
+  <div class="pick" data-for="sunset"><button data-src="sunset-film.png" aria-pressed="true">Film quality</button><button data-src="sunset-live.png" aria-pressed="false">Live quality</button></div>
+  <figure><img id="sunset" src="sunset-film.png" alt="An airliner about to touch down on a wet runway with the low sun behind it"><figcaption>Runway 1 after rain, with traffic landing from left to right.</figcaption></figure>
+
+  <h2>The aircraft up close</h2>
+  <div class="pick" data-for="close"><button data-src="closeup-film.png" aria-pressed="true">Film quality</button><button data-src="closeup-live.png" aria-pressed="false">Live quality</button></div>
+  <figure><img id="close" src="closeup-film.png" alt="A white airliner with an orange, yellow and green tail taxiing past the terminal"><figcaption>The airline is made up. Its tail uses the orange, yellow and green of the drawing.</figcaption></figure>
+
+  <h2>Which colours do you prefer?</h2>
+  <p>The same view twice. Anything in between is possible too.</p>
+  <div class="pair">
+    <figure><img src="overview-film-c1.png" alt="Aerial view with pencil-like greens and pale yellow taxiways"><figcaption>Closer to the drawing</figcaption></figure>
+    <figure><img src="overview-film.png" alt="Aerial view with natural grass and concrete colours"><figcaption>Closer to real life</figcaption></figure>
+  </div>
+
+  <h2>What to decide</h2>
+  <ol>
+    <li><strong>Colours:</strong> closer to the drawing, closer to real life, or in between?</li>
+    <li><strong>The aircraft:</strong> does it look real enough to continue, or should we buy a ready-made model?</li>
+    <li><strong>The layout:</strong> is anything from the drawing missing or in the wrong place?</li>
+  </ol>
+</main>
+<script>
+  for (const group of document.querySelectorAll('.pick')) group.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    document.getElementById(group.dataset.for).src = b.dataset.src;
+    for (const x of group.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
+  });
+</script>
+</body>
+</html>
