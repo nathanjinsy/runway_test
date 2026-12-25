@@ -1,4 +1,4 @@
-// One-time download of CC0 skies, materials and tree models from Poly Haven.
+// One-time download of CC0 skies, materials and tree models from Poly Haven. Afterwards run bake-sky.mjs, bake-trees.mjs and bake-ground.mjs.
 // Raw files go to .cache/ (not shipped); finished files go to public/assets/.
 import { mkdir, writeFile, copyFile, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,7 +16,7 @@ export const SKIES = {
 };
 export const MATERIALS = [
   'aerial_asphalt_01', 'asphalt_04', 'clean_asphalt', 'granular_concrete', 'concrete_floor_02',
-  'leafy_grass', 'rocky_terrain_02', 'factory_wall', 'corrugated_iron_03',
+  'leafy_grass', 'rocky_terrain_02',
 ];
 export const TREES = ['tree_small_02', 'island_tree_01', 'island_tree_02'];
 
@@ -47,7 +47,7 @@ async function material(id) {
     const raw = path.join(cache, 'mat', `${id}_${name}_${res}.jpg`);
     n += await get(j.url, raw, j.size);
     await mkdir(path.join(out, 'mat'), { recursive: true });
-    await copyFile(raw, path.join(out, 'mat', `${id}_${name}.jpg`));
+    if (kind !== 'Diffuse') await copyFile(raw, path.join(out, 'mat', `${id}_${name}.jpg`)); // bake-ground.mjs shrinks the colour photos
   }
   return n;
 }

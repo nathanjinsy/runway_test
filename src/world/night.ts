@@ -66,12 +66,13 @@ export class MovingLights {
     const i = this.m; if (i >= this.mostPools) return;
     this.at.array.set([x, z, heading, long], i * 4); this.look.array.set([r, g, b, round ? 1 : 0], i * 4); this.m++;
   }
-  /** A vehicle seen from the camera: white lamps in front, red ones behind. */
+  /** A vehicle seen from the camera: white lamps in front, red ones behind. Far away, each pair melts into one. */
   vehicle(cam: THREE.Vector3, x: number, z: number, heading: number, front: number, back: number, near: number) {
     const c = Math.cos(heading), s = Math.sin(heading), dx = cam.x - x, dz = cam.z - z, d = Math.hypot(dx, dz) || 1, facing = (dx * c + dz * s) / d;
-    const far = Math.min(1, d / 260);
-    if (facing > -0.12) this.lamp(x + c * front, 0.95, z + s * front, 1, 0.93, 0.8, 0.8 + 7 * Math.max(0, facing) ** 6 * far + 1.4 * Math.max(0, facing));
-    if (facing < 0.12) this.lamp(x - c * back, 1.0, z - s * back, 1, 0.04, 0.02, 0.55 + 0.5 * far);
+    const far = Math.min(1, d / 260), two = d < 180, share = two ? 0.6 : 1;
+    const pair = (along: number, up: number, r: number, g: number, b: number, power: number) => { for (const e of two ? [-0.68, 0.68] : [0]) this.lamp(x + c * along - s * e, up, z + s * along + c * e, r, g, b, power * share); };
+    if (facing > -0.12) pair(front, 0.75, 1, 0.93, 0.8, 0.8 + 7 * Math.max(0, facing) ** 6 * far + 1.4 * Math.max(0, facing));
+    if (facing < 0.12) pair(-back, 0.78, 1, 0.04, 0.02, 0.55 + 0.5 * far);
     if (d < near) this.pool(x + c * front, z + s * front, heading, 24, 0.105, 0.092, 0.072);
   }
   show() {

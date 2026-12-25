@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { View } from './view';
 import { atmospheric } from './atmosphere';
 
 /**
@@ -122,15 +123,15 @@ export class Fleet {
     M.scale(S.setScalar(this.scale)).setPosition(x, y, z);
     this.put(name, M, tint);
   }
-  /** Decides what is worth drawing from here. `pixel` is the size of a pixel one metre away. */
-  show(cam: THREE.Vector3, pixel: number, nearPx = 34, leastPx = 1.2) {
+  /** Decides what is worth drawing from here. `pixel` is the size of a pixel one metre away; `view` leaves out what is not in the picture. */
+  show(cam: THREE.Vector3, pixel: number, nearPx = 34, leastPx = 1.2, view?: View) {
     for (const k of this.kinds.values()) {
       let a = 0, b = 0;
       const na = k.near.instanceMatrix.array as Float32Array, nt = (k.near.geometry.attributes.aTint as THREE.InstancedBufferAttribute).array as Float32Array;
       const fa = k.far?.instanceMatrix.array as Float32Array | undefined, ft = (k.far?.geometry.attributes.aTint as THREE.InstancedBufferAttribute | undefined)?.array as Float32Array | undefined;
       for (let i = 0; i < k.count; i++) {
         const o = i * 16, d = Math.hypot(k.at[o + 12]! - cam.x, k.at[o + 13]! - cam.y, k.at[o + 14]! - cam.z), px = k.size / (Math.max(1, d) * pixel);
-        if (px < leastPx) continue;
+        if (px < leastPx || (view && !view.sees(k.at[o + 12]!, k.at[o + 14]!, k.size + 45))) continue; // 45 m: long shadows at sunset
         if (!fa || px > nearPx) { na.set(k.at.subarray(o, o + 16), a * 16); nt.set(k.tint.subarray(i * 3, i * 3 + 3), a * 3); a++; } else { fa.set(k.at.subarray(o, o + 16), b * 16); ft!.set(k.tint.subarray(i * 3, i * 3 + 3), b * 3); b++; }
       }
       for (const [m, n] of [[k.near, a], [k.far, b]] as const) if (m) {

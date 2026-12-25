@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BEAMS_GLSL, atmospheric, flatSky, shared } from './atmosphere';
 import { AIRPORT } from './country';
 import type { Palette } from './palette';
+import { loadPhotos } from './photos';
 import { roundedPath } from '../sim/path';
 import {
   AREAS, CHEVRON, ISLANDS, ROADS, LOOP_ISLAND, MAP_RECT, RUNUPS, RUNWAYS, RUNWAY_SHOULDER, RUNWAY_WIDTH, STANDS, papiX,
@@ -11,10 +12,6 @@ import {
 const MAP_W = 2560;
 const MAP_H = 1920;
 const FAR = 60;
-
-/** Layers of the photographed materials, in shader order. */
-const LAYERS = ['aerial_asphalt_01', 'asphalt_04', 'clean_asphalt', 'granular_concrete', 'concrete_floor_02', 'leafy_grass', 'rocky_terrain_02'];
-const LAYER_SIZE = 1024;
 
 interface Prim { ch: number; ax: number; az: number; bx: number; bz: number; hw: number; hh: number; r: number }
 
@@ -96,89 +93,16 @@ const box = (ch: number, x0: number, z0: number, x1: number, z1: number, r = 0, 
   return { ch, ax: cx - ux * hx * 0.5, az: cz - uz * hx * 0.5, bx: cx + ux * hx * 0.5, bz: cz + uz * hx * 0.5, hw: (z1 - z0) / 2, hh: hx * 0.5, r };
 };
 
-function noiseTexture(): THREE.DataTexture {
-  const n = 512;
-  const data = new Uint8Array(n * n * 4);
-  let seed = 1234567;
-  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let c = 0; c < 4; c++) {
-    const sum = new Float32Array(n * n);
-    let amp = 1;
-    for (const cells of [4, 8, 16, 32, 64, 128, 256]) {
-      const g = new Float32Array(cells * cells).map(rnd);
-      const s = cells / n;
-      for (let y = 0; y < n; y++) {
-        const fy = y * s, iy = Math.floor(fy), ty = fy - iy, wy = ty * ty * (3 - 2 * ty);
-        for (let x = 0; x < n; x++) {
-          const fx = x * s, ix = Math.floor(fx), tx = fx - ix, wx = tx * tx * (3 - 2 * tx);
-          const i0 = ix % cells, i1 = (ix + 1) % cells, j0 = (iy % cells) * cells, j1 = ((iy + 1) % cells) * cells;
-          const a = g[j0 + i0]! + (g[j0 + i1]! - g[j0 + i0]!) * wx;
-          const b = g[j1 + i0]! + (g[j1 + i1]! - g[j1 + i0]!) * wx;
-          sum[y * n + x]! += (a + (b - a) * wy) * amp;
-        }
-      }
-      amp *= 0.55;
-    }
-    let lo = Infinity, hi = -Infinity;
-    for (const v of sum) { if (v < lo) lo = v; if (v > hi) hi = v; }
-    for (let i = 0; i < sum.length; i++) data[i * 4 + c] = ((sum[i]! - lo) / (hi - lo)) * 255;
-  }
-  const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 4;
-  t.needsUpdate = true;
-  return t;
-}
-
-async function materialArrays(base: string, aniso: number) {
-  const n = LAYER_SIZE, layers = LAYERS.length;
-  const col = new Uint8Array(n * n * 4 * layers), nor = new Uint8Array(n * n * 4 * layers);
-  const means: THREE.Vector3[] = [];
-  const lin = new Float32Array(256).map((_, i) => { const s = i / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
-  const pixels = async (url: string) => {
-    const b = await createImageBitmap(await (await fetch(url)).blob(), { resizeWidth: n, resizeHeight: n, resizeQuality: 'high' });
-    const c = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true })!;
-    c.drawImage(b, 0, 0);
-    b.close();
-    return c.getImageData(0, 0, n, n).data;
-  };
-  await Promise.all(LAYERS.map(async (id, l) => {
-    const [d, no, r] = await Promise.all(['diff', 'nor', 'rough'].map((k) => pixels(`${base}mat/${id}_${k}.jpg`)));
-    const o = l * n * n * 4;
-    let mr = 0, mg = 0, mb = 0;
-    for (let i = 0; i < n * n * 4; i += 4) {
-      col[o + i] = d![i]!; col[o + i + 1] = d![i + 1]!; col[o + i + 2] = d![i + 2]!; col[o + i + 3] = r![i]!;
-      nor[o + i] = no![i]!; nor[o + i + 1] = no![i + 1]!; nor[o + i + 2] = no![i + 2]!; nor[o + i + 3] = 255;
-      mr += lin[d![i]!]!; mg += lin[d![i + 1]!]!; mb += lin[d![i + 2]!]!;
-    }
-    means[l] = new THREE.Vector3(mr, mg, mb).divideScalar(n * n);
-  }));
-  const make = (data: Uint8Array, srgb: boolean) => {
-    const t = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, n, n, layers);
-    t.format = THREE.RGBAFormat;
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.magFilter = THREE.LinearFilter;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true;
-    t.anisotropy = aniso;
-    t.needsUpdate = true;
-    return t;
-  };
-  return { col: make(col, true), nor: make(nor, false), means };
-}
-
 export interface Ground {
   mesh: THREE.Mesh;
   uniforms: Record<string, THREE.IUniform>;
   setPalette(p: Palette): void;
   noise: THREE.Texture;
+  /** Done when the photographed materials are here. */
+  ready: Promise<void>;
 }
 
-export async function createGround(renderer: THREE.WebGLRenderer, base: string): Promise<Ground> {
+export function createGround(renderer: THREE.WebGLRenderer, base: string): Ground {
   const CH: Record<Pavement, number> = { runway: 0, concrete: 1, dark: 2, apron: 3 };
   const a: Prim[] = [];
   const b: Prim[] = [];
@@ -198,8 +122,7 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
   b.push(box(3, ...LOOP_ISLAND, 24));
   const mapA = distanceMap(renderer, a, cut);
   const mapB = distanceMap(renderer, b, []);
-  const noise = noiseTexture();
-  const mats = await materialArrays(base, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const mats = loadPhotos(base, Math.min(4, renderer.capabilities.getMaxAnisotropy())), { noise } = mats;
 
   const col = () => ({ value: new THREE.Color() });
   const [x0, z0, x1, z1] = MAP_RECT;
@@ -212,7 +135,7 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
     uWet: { value: 0 }, uDetail: { value: 1 },
     uRefl: { value: null }, uReflOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
     uAO: { value: null }, uAOOn: { value: 0 }, uAORect: { value: new THREE.Vector4() },
-    uPlaneAO: { value: null }, uPlane: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPlaneK: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+    uPlaneAO: { value: null }, uPlaneN: { value: 0 }, uPlane: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPlaneK: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
     cGrass: col(), cGrassDry: col(), cIsland: col(), cLoop: col(), cRunway: col(), cShoulder: col(), cConcrete: col(), cApron: col(), cDark: col(), cRunup: col(), cField: col(),
   };
 
@@ -240,8 +163,8 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
         if (uAOOn > 0.5) { vec2 ao = (vW.xz - uAORect.xy) * uAORect.zw; vec2 e = min(ao, 1.0 - ao); if (min(e.x, e.y) > 0.0) { float k = texture2D(uAO, vec2(ao.x, 1.0 - ao.y)).r; irradiance *= k; radiance *= mix(k, 1.0, 0.4); } }
         // under the lamps on masts an aircraft throws a soft shadow away from the light
         vec2 awayQ = uFloodOn > 0.0 && floodHere.y > 0.0 ? floodHere.xz / floodHere.y : vec2(0.0); float awayL = length(awayQ); if (awayL > 3.0) awayQ *= 3.0 / awayL;
-        for (int i = 0; i < 8; i++) { vec3 k2 = uPlaneK[i]; // strength, size of the shaded square, column in the texture
-           if (k2.x <= 0.0) continue; vec2 rel = vW.xz - uPlane[i].xy; if (dot(rel, rel) > k2.y * k2.y * 0.5) continue;
+        for (int i = 0; i < uPlaneN; i++) { vec3 k2 = uPlaneK[i]; // strength, size of the shaded square, column in the texture
+          vec2 rel = vW.xz - uPlane[i].xy; if (dot(rel, rel) > k2.y * k2.y * 0.5) continue;
           vec2 l = vec2(dot(rel, uPlane[i].zw), dot(rel, vec2(-uPlane[i].w, uPlane[i].z))) / k2.y + 0.5; if (max(abs(l.x - 0.5), abs(l.y - 0.5)) > 0.497) continue;
           float k = mix(1.0, textureLod(uPlaneAO, vec2((l.x + k2.z) / 4.0, 1.0 - l.y), 0.0).r, k2.x); irradiance *= k; radiance *= mix(k, 1.0, 0.35);
           if (uFloodOn > 0.0) {
@@ -274,7 +197,7 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
   mesh.renderOrder = 10; // after buildings and aircraft, so hidden ground is never shaded
 
   return {
-    mesh, uniforms, noise,
+    mesh, uniforms, noise, ready: mats.ready,
     setPalette(p) {
       const set = (k: string, c: THREE.Color) => (uniforms[k]!.value as THREE.Color).copy(c);
       set('cGrass', p.grass); set('cGrassDry', p.grassDry); set('cIsland', p.island); set('cLoop', p.loopIsland);
@@ -290,15 +213,16 @@ varying vec3 vW;
 uniform float uJitter;
 ${BEAMS_GLSL}
 uniform sampler2D uMapA, uMapB, uNoise, uRefl, uAO; uniform highp sampler2DArray uCol, uNor;
-uniform vec3 uMean[7]; uniform vec4 uRect, uRwy[3], uAORect; uniform vec2 uTouch[3]; uniform float uWet, uDetail, uReflOn, uAOOn; uniform vec2 uRes; uniform sampler2D uPlaneAO; uniform vec4 uPlane[8]; uniform vec3 uPlaneK[8];
+uniform vec3 uMean[7]; uniform vec4 uRect, uRwy[3], uAORect; uniform vec2 uTouch[3]; uniform float uWet, uDetail, uReflOn, uAOOn; uniform vec2 uRes; uniform sampler2D uPlaneAO; uniform int uPlaneN; uniform vec4 uPlane[8]; uniform vec3 uPlaneK[8];
 uniform vec3 cGrass, cGrassDry, cIsland, cLoop, cRunway, cShoulder, cConcrete, cApron, cDark, cRunup, cField;
 struct GS { vec3 col; float rough; vec2 n; float leaf; };
 vec2 gx, gy;
 float fine = 1.0; // 0 where the fine texture could not be seen anyway
 vec4 mat4s(int l, vec2 uv, float s) { if (fine < 0.5) return vec4(1.0, 1.0, 1.0, 0.8); vec4 t = textureGrad(uCol, vec3(uv * s, float(l)), gx * s, gy * s); t.rgb /= uMean[l]; return t; }
 vec2 nor4s(int l, vec2 uv, float s) { if (fine < 0.5) return vec2(0.0); return textureGrad(uNor, vec3(uv * s, float(l)), gx * s, gy * s).xy * 2.0 - 1.0; }
-vec4 noi(vec2 p) { return textureGrad(uNoise, p, gx * 0.0, gy * 0.0); }
 vec4 noiS(vec2 p, float s) { return textureGrad(uNoise, p * s, gx * s, gy * s); }
+// the same, but faster; only outside of conditions, because there the graphics chip works out the size of a pixel by itself
+vec4 noiA(vec2 p) { return texture2D(uNoise, p); }
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 // share of the pixel covered by a line of half width h at signed distance d
 float cover(float d, float h, float px) { px = max(px, 1e-3); return (clamp(d + 0.5 * px, -h, h) - clamp(d - 0.5 * px, -h, h)) / px; }
@@ -318,7 +242,7 @@ vec3 hazeVec0 = vW - cameraPosition;
   vec4 A = vec4(60.0), B = vec4(60.0);
   if (muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0) { A = textureLod(uMapA, muv, 0.0); B = textureLod(uMapB, muv, 0.0); }
   vec2 wr = vec2(w.x * 0.8 - w.y * 0.6, w.x * 0.6 + w.y * 0.8);
-  vec4 N0 = noiS(w, 1.0 / 2900.0), N1a = noiS(wr, 1.0 / 610.0), N1b = noiS(w.yx + 31.0, 1.0 / 187.0), N2 = noiS(w, 1.0 / 23.0);
+  vec4 N0 = noiA(w / 2900.0), N1a = noiA(wr / 610.0), N1b = noiA((w.yx + 31.0) / 187.0), N2 = noiA(w / 23.0);
   vec4 N1 = N1a * 0.6 + N1b * 0.4;
   float ragged = (N2.x - 0.5) * 0.9 + (N2.y - 0.5) * 0.5;
   float dPave = min(min(A.r, A.g), min(A.b, A.a));

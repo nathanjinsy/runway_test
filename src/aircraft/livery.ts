@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import type { LiveryId } from '../sim/specs';
 import { profile } from './shape';
 import type { AirlinerDef, TypeId } from './types';
@@ -17,22 +16,15 @@ const W = 8192, H = 2048;
 let sharpness = 0.5;
 export const setPaintSharpness = (s: number) => { sharpness = s; };
 
-export interface BodyMaps { color: THREE.CanvasTexture; orm: THREE.CanvasTexture; bump: THREE.CanvasTexture }
+/** Colour; roughness, metal and lit windows in one; and relief. */
+export interface BodyMaps { color: OffscreenCanvas; orm: OffscreenCanvas; bump: OffscreenCanvas }
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
+type Pen = OffscreenCanvasRenderingContext2D;
+function canvas(w: number, h: number, alpha = false): [OffscreenCanvas, Pen] {
+  const c = new OffscreenCanvas(w, h);
   // kept in ordinary memory: drawing there and sending it over once is much faster than going through the graphics chip twice
-  return [c, c.getContext('2d', { willReadFrequently: true })!];
+  return [c, c.getContext('2d', { willReadFrequently: true, alpha })!];
 }
-const texture = (c: HTMLCanvasElement, srgb: boolean, aniso = 8) => {
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.anisotropy = aniso;
-  t.wrapT = THREE.RepeatWrapping;
-  t.onUpdate = () => { t.onUpdate = null; queueMicrotask(() => { c.width = c.height = 1; }); }; // the picture is on the graphics chip now
-  return t;
-};
 
 /** `relief` = false skips the roughness and relief textures, which are the same for all airlines. */
 export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
@@ -50,7 +42,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   /** side -1 = left of the aircraft, 1 = right. */
   const Y = (a: number, side: number) => (0.5 + (side * a) / (2 * Math.PI)) * H;
   const XY = (s: number, y: number, side: number): [number, number] => [X(s), Y(phi(s, y), side)];
-  const path = (c: CanvasRenderingContext2D, pts: readonly Pt[], side: number, close = true) => {
+  const path = (c: Pen, pts: readonly Pt[], side: number, close = true) => {
     c.beginPath();
     pts.forEach((p, i) => { const q = XY(p[0], p[1], side); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
     if (close) c.closePath();
@@ -99,7 +91,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
       for (const side of [-1, 1]) { g.beginPath(); g.moveTo(W, Y(0, side)); for (let t = 0; t <= 1.0001; t += 0.02) g.lineTo(X(at(t)), Y(t * Math.PI, side)); g.lineTo(W, Y(Math.PI, side)); g.fill(); }
     },
     text(str, t) {
-      const px = 420, [tc, c] = canvas(4096, 640), font = `${t.italic ? 'italic ' : ''}${t.weight ?? 700} ${px}px ${t.font ?? '"Segoe UI", Arial, sans-serif'}`;
+      const px = 420, [tc, c] = canvas(4096, 640, true), font = `${t.italic ? 'italic ' : ''}${t.weight ?? 700} ${px}px ${t.font ?? '"Segoe UI", Arial, sans-serif'}`;
       c.font = font; (c as unknown as { letterSpacing: string }).letterSpacing = `${(t.spacing ?? 0) * px}px`; c.textBaseline = 'alphabetic';
       const cap = c.measureText('H').actualBoundingBoxAscent, base = 500;
       let x = 30;
@@ -142,7 +134,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   }
 
   // panel lines
-  const line = (draw: (c: CanvasRenderingContext2D) => void, w = 1.6, alpha = 0.34) => {
+  const line = (draw: (c: Pen) => void, w = 1.6, alpha = 0.34) => {
     g.strokeStyle = `rgba(52,56,62,${alpha})`; g.lineWidth = w; draw(g);
     k.strokeStyle = 'rgb(70,70,70)'; k.lineWidth = w * 1.9; draw(k);
   };
@@ -204,16 +196,16 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   g.fillStyle = '#8d8a86'; g.fillRect(X(L - 0.82 * K), 0, W, H);
   o.fillStyle = 'rgb(0,92,235)'; o.fillRect(X(L - 0.82 * K), 0, W, H);
 
-  return { color: texture(cc, true, 16), orm: texture(oc, false), bump: texture(bc, false) };
+  return { color: cc, orm: oc, bump: bc };
 }
 
 /** Wing, tail and fin skins. One canvas pixel grid per surface, in metres. */
-export interface FlatMaps { color: THREE.CanvasTexture; orm: THREE.CanvasTexture }
-export function paintFlat(size: number, w: number, h: number, draw: (g: CanvasRenderingContext2D, o: CanvasRenderingContext2D) => void): FlatMaps {
+export interface FlatMaps { color: OffscreenCanvas; orm: OffscreenCanvas }
+export function paintFlat(size: number, w: number, h: number, draw: (g: Pen, o: Pen) => void): FlatMaps {
   const [cc, g] = canvas(size, size), [oc, o] = canvas(size / 2, size / 2);
   g.scale(size / w, size / h); o.scale(size / 2 / w, size / 2 / h);
   draw(g, o);
-  return { color: texture(cc, true), orm: texture(oc, false) };
+  return { color: cc, orm: oc };
 }
 
 // ---------------------------------------------------------------- the airlines
@@ -233,11 +225,11 @@ export interface BodyArt {
 }
 /** Tools for painting one side of the fin: `at` takes the way from front to rear edge and from root to tip, 0 to 1. */
 export interface FinArt {
-  g: CanvasRenderingContext2D;
+  g: Pen;
   fill(color: string | CanvasGradient): void;
   area(color: string, corners: readonly (readonly [number, number])[]): void;
   /** Runs `draw` in metres around a point of the fin, readable from outside, cut off at the fin's edges. */
-  local(along: number, up: number, draw: (g: CanvasRenderingContext2D) => void): void;
+  local(along: number, up: number, draw: (g: Pen) => void): void;
 }
 export interface Livery {
   base: string;

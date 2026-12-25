@@ -13,8 +13,6 @@ All files come from [Poly Haven](https://polyhaven.com) and are CC0 (free for an
 - Material: https://polyhaven.com/a/concrete_floor_02
 - Material: https://polyhaven.com/a/leafy_grass
 - Material: https://polyhaven.com/a/rocky_terrain_02
-- Material: https://polyhaven.com/a/factory_wall
-- Material: https://polyhaven.com/a/corrugated_iron_03
 - Tree (rendered to flat pictures): https://polyhaven.com/a/tree_small_02
 - Tree (rendered to flat pictures): https://polyhaven.com/a/island_tree_01
 - Tree (rendered to flat pictures): https://polyhaven.com/a/island_tree_02

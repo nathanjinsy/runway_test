@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --open",
-    "start": "vite --open",
+    "start": "node scripts/start.mjs",
     "build": "vite build",
     "preview": "vite preview --open",
     "typecheck": "tsc --noEmit",

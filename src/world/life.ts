@@ -4,6 +4,7 @@ import { Track, roundedPath, type Corner } from '../sim/path';
 import type { Country } from './country';
 import type { MovingLights } from './night';
 import type { Fleet } from './parts';
+import type { View } from './view';
 
 /** Traffic that has nothing to do with aircraft: cars on the roads, vans on the service road, and parked cars. */
 const PAINTS = ['#f2f2f0', '#f0f0ee', '#dfe1e2', '#a9adb0', '#7d8185', '#3a3d41', '#17181a', '#1b1d22', '#8e1b1e', '#26436b', '#5b6b52', '#b9ae98'].map((c) => new THREE.Color(c));
@@ -30,32 +31,27 @@ export class Life {
     loop(ring(-2.8), 13, 20, 0.02); loop(ring(2.8), 10, 9, 0, ['bus', 'car', 'van', 'suv', 'bus', 'car', 'car', 'suv', 'van']);
     loop([[-690, -701.9], [690, -701.9, 3.3], [690, -708.6, 3.3], [-690, -708.6, 3.3], [-690, -702]], 7, 9, 0, ['van', 'tractor', 'van', 'suv', 'van', 'tractor', 'van', 'van', 'suv']);
   }
-  /** Lists the lamps of all cars within reach, which are seen from much further away than the cars. */
-  shine(lights: MovingLights, time: number, cam: THREE.Vector3, reach: number, near: number) {
+  /**
+   * Lists the cars in view that are near enough to be seen, and their lamps, which are seen from much further away.
+   * `lights` is null by day.
+   */
+  draw(fleet: Fleet, lights: MovingLights | null, time: number, cam: THREE.Vector3, view: View, reach: number, lampReach: number, near: number) {
+    const far = lights ? Math.max(reach, lampReach) : reach;
     for (const l of this.lanes) {
-      if (!l.track && Math.abs((cam.x - l.x) * l.dz - (cam.z - l.z) * l.dx) > reach) continue;
+      if (!l.track && Math.abs((cam.x - l.x) * l.dz - (cam.z - l.z) * l.dx) > far) continue; // the whole road is too far away
       for (const c of l.cars) {
-        const s = (c.at + time * l.speed) % l.long, x = l.track ? l.track.px(s) : l.x + l.dx * s, z = l.track ? l.track.pz(s) : l.z + l.dz * s;
-        if (Math.abs(x - cam.x) > reach || Math.abs(z - cam.z) > reach) continue;
-        const [front, back] = LONG[c.kind] ?? [3.6, 0.9];
-        lights.vehicle(cam, x, z, l.track ? l.track.heading(s) : l.heading, front, back, near);
-      }
-    }
-  }
-  /** Lists the cars that are near enough to be seen from here. */
-  draw(fleet: Fleet, time: number, cam: THREE.Vector3, reach: number) {
-    for (const l of this.lanes) {
-      if (!l.track && Math.abs((cam.x - l.x) * l.dz - (cam.z - l.z) * l.dx) > reach) continue; // the whole road is too far away
-      for (const c of l.cars) {
-      const s = (c.at + time * l.speed) % l.long, x = l.track ? l.track.px(s) : l.x + l.dx * s, z = l.track ? l.track.pz(s) : l.z + l.dz * s;
-      if (Math.abs(x - cam.x) > reach || Math.abs(z - cam.z) > reach) continue;
-      fleet.set(c.kind, x, 0, z, l.track ? l.track.heading(s) : l.heading, 0, c.tint);
+        const s = (c.at + time * l.speed) % l.long, x = l.track ? l.track.px(s) : l.x + l.dx * s, z = l.track ? l.track.pz(s) : l.z + l.dz * s, away = Math.max(Math.abs(x - cam.x), Math.abs(z - cam.z));
+        if (away > far || !view.sees(x, z, 45)) continue; // 45 m: its light on the road ahead, and its long shadow at sunset
+        const heading = l.track ? l.track.heading(s) : l.heading;
+        if (away <= reach) fleet.set(c.kind, x, 0, z, heading, 0, c.tint);
+        if (lights && away <= lampReach) { const [front, back] = LONG[c.kind]!; lights.vehicle(cam, x, z, heading, front, back, near); }
       }
     }
   }
 }
 
-const LONG: Record<string, readonly [front: number, back: number]> = { truck: [9.5, 6], bus: [8, 3] };
+/** Where the lamps are: metres from the middle of a vehicle to its ends, just outside the body. */
+const LONG: Record<string, readonly [front: number, back: number]> = { car: [2.36, 2.38], suv: [2.46, 2.47], truck: [7.95, 4.86], bus: [6.11, 6.09], van: [2.76, 2.78], tractor: [1.99, 1.01] };
 /** Fills the car parks and the lorry docks once; nothing here ever moves. */
 export function parkCars(fleet: Fleet) {
   const rnd = seeded(31), put = (x: number, y: number, z: number, h: number, share: number) => { if (rnd() < share) fleet.set(rnd() < 0.42 ? 'suv' : 'car', x + (rnd() - 0.5) * 0.3, y, z + (rnd() - 0.5) * 0.5, h, 0, PAINTS[Math.floor(rnd() * PAINTS.length)]); };

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { atmospheric, shared } from './atmosphere';
 import type { Block, TreeSpot } from './country';
+import { loadPicture } from './photos';
 
 interface TreeInfo { id: string; height: number; halfWidth: number }
 
@@ -8,14 +9,12 @@ const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2
 
 export interface Trees { mesh: THREE.Group; shadows: THREE.Group; /** Light and direction of the shadows; call when the sun changes. */ setSun(strength: number): void }
 
+/** Fetches what the trees need: their sizes, and the pictures, which may come later. */
+export const treePhotos = (base: string) => ({ info: fetch(`${base}trees/trees.json`).then((r) => r.json() as Promise<TreeInfo[]>), picture: loadPicture(`${base}trees/color.webp`, true) });
+
 /** Trees outside the fence, each a flat picture that turns towards the camera, and the shadows of trees and houses on the ground. */
-export async function createTrees(base: string, spots: readonly TreeSpot[], blocks: readonly Block[]): Promise<Trees> {
-  const [info, tex] = await Promise.all([
-    fetch(`${base}trees/trees.json`).then((r) => r.json() as Promise<TreeInfo[]>),
-    new THREE.TextureLoader().loadAsync(`${base}trees/color.webp`),
-  ]);
+export function createTrees(info: readonly TreeInfo[], tex: THREE.Texture, spots: readonly TreeSpot[], blocks: readonly Block[]): Trees {
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.premultiplyAlpha = true;
   tex.anisotropy = 4;
   const rnd = seeded(4242), items: number[] = [], kinds: number[] = [];
   for (const t of spots) { kinds.push(Math.floor(rnd() * info.length * 4)); items.push(t.x, t.z, t.h, rnd()); }

@@ -21,6 +21,10 @@ export interface Stage {
   focus: { center: THREE.Vector3; radius: number; height: number };
   /** Chooses how detailed each aircraft is drawn. `pixel` is the size of a pixel one metre away. */
   chooseDetail(cam: THREE.PerspectiveCamera, pixel: number, film: boolean): void;
+  /** Lists the aircraft whose shadows and landing lights reach into this picture. */
+  gather(cam: THREE.PerspectiveCamera): void;
+  /** Draws near aircraft with fewer details, for their mirror image on wet ground. */
+  mirrored(on: boolean): void;
 }
 
 export interface FilmOptions {
@@ -39,6 +43,11 @@ const breathe = (() => { const c = new MessageChannel(), waiting: (() => void)[]
 
 const FULL = /* glsl */ 'varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const halton = (i: number, b: number) => { let f = 1, r = 0; for (let k = i; k > 0; k = Math.floor(k / b)) { f /= b; r += f * (k % b); } return r; };
+
+/** The film-like colours are looked up in a cube of this many colours each way; see `fillTable`. */
+const TABLE = 64;
+/** The part of the brightness range that is not simply black, on the scale of the film curve. */
+const DARKEST = 0.22;
 
 export class Pipeline {
   width = 1; height = 1;
@@ -64,27 +73,47 @@ export class Pipeline {
     uniform sampler2D t; uniform vec2 px; varying vec2 vU;
     void main() { vec3 c = texture2D(t, vU).rgb * 4.0; for (int i = -1; i <= 1; i += 2) { c += 2.0 * texture2D(t, vU + vec2(float(i), 0.0) * px).rgb + 2.0 * texture2D(t, vU + vec2(0.0, float(i)) * px).rgb; for (int j = -1; j <= 1; j += 2) c += texture2D(t, vU + vec2(float(i), float(j)) * px).rgb; } gl_FragColor = vec4(c / 16.0 * 0.85, 1.0); }`, THREE.AdditiveBlending);
   private add = this.pass({ t: { value: null }, w: { value: 1 }, warm: { value: null }, uWarm: { value: 0 } }, 'uniform sampler2D t, warm; uniform float w, uWarm; varying vec2 vU; void main() { vec2 at = vU; if (uWarm > 0.5) at += texture2D(warm, vU).rg; vec3 c = texture2D(t, at).rgb; c = c / max(1.0, max(c.r, max(c.g, c.b)) / 220.0); gl_FragColor = vec4(c * w, w); }', THREE.AdditiveBlending);
-  private out = this.pass({ t: { value: null }, warm: { value: null }, uWarm: { value: 0 }, b: { value: null }, eye: { value: null }, uBloom: { value: 0 }, uExp: { value: 1 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.012 }, uLook: { value: new THREE.Vector3(1.46, 1.36, 0.14) }, uPx: { value: new THREE.Vector2() } }, /* glsl */ `
-    uniform sampler2D t, b, eye, warm; uniform float uWarm, uBloom, uExp, uSeed, uAspect, uGrain; uniform vec3 uLook; uniform vec2 uPx; varying vec2 vU;
-    // AgX, the film-like curve three.js also ships, with a little more contrast and colour
-    vec3 curve(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
-    vec3 agx(vec3 c) {
-      const mat3 toRec = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956), fromRec = mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187);
-      const mat3 inset = mat3(0.856627153315983, 0.137318972929847, 0.11189821299995, 0.0951212405381588, 0.761241990602591, 0.0767994186031903, 0.0482516061458583, 0.101439036467562, 0.811302368396859);
-      const mat3 outset = mat3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826, -0.11060664309660323, 1.157823702216272, -0.11060664309660294, -0.016493938717834573, -0.016493938717834257, 1.2519364065950405);
-      c = inset * (toRec * c); c = clamp((log2(max(c, 1e-10)) + 12.47393) / 16.500000, 0.0, 1.0); c = curve(c);
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = pow(max(c, 0.0), vec3(uLook.x)); c = l + uLook.y * (c - l) + (uLook.x - 1.0) * 0.0;
-      c = outset * c; c = pow(max(c, 0.0), vec3(2.2)); return clamp(fromRec * c, 0.0, 1.0); }
+  private out = this.pass({ t: { value: null }, warm: { value: null }, uWarm: { value: 0 }, b: { value: null }, eye: { value: null }, uBloom: { value: 0 }, uExp: { value: 1 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.012 }, uTable: { value: null } }, /* glsl */ `
+    uniform sampler2D t, b, warm; uniform mediump sampler3D uTable; uniform float uWarm, uBloom, uSeed, uAspect, uGrain; varying vec2 vU; flat varying float vGain;
     float h(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
     void main() {
       vec2 at = vU; if (uWarm > 0.5) at += texture2D(warm, vU).rg;
       vec3 c = texture2D(t, at).rgb; c = mix(c, texture2D(b, vU).rgb, uBloom);
-      vec2 v = (vU - 0.5) * vec2(min(uAspect, 1.8) / 1.8 * 1.05, 1.0); c *= 1.0 - uLook.z * smoothstep(0.12, 0.62, dot(v, v));
-      c = agx(c * uExp * exp2(texture2D(eye, vec2(0.5)).r)); 
-      c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-      c = mix(c, smoothstep(0.0, 0.97, c), 0.42); // a gentle S-curve: deeper shadows, cleaner whites
+      vec2 v = (vU - 0.5) * vec2(min(uAspect, 1.8) / 1.8 * 1.05, 1.0); c *= vGain * (1.0 - 0.14 * smoothstep(0.12, 0.62, dot(v, v)));
+      const mat3 toRec = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956), inset = mat3(0.856627153315983, 0.137318972929847, 0.11189821299995, 0.0951212405381588, 0.761241990602591, 0.0767994186031903, 0.0482516061458583, 0.101439036467562, 0.811302368396859);
+      c = ((log2(max(inset * (toRec * c), 1e-10)) + 12.47393) / 16.5 - ${DARKEST}) / ${1 - DARKEST};
+      c = clamp(texture(uTable, clamp(c, 0.0, 1.0) * ${((TABLE - 1) / TABLE).toFixed(7)} + ${(0.5 / TABLE).toFixed(7)}).rgb, 0.0, 1.0);
       float g = h(gl_FragCoord.xy + uSeed) + h(gl_FragCoord.yx + uSeed * 1.7) - 1.0;
-      gl_FragColor = vec4(c + g * uGrain * (0.35 + c * (1.0 - c) * 2.6), 1.0); }`);
+      gl_FragColor = vec4(c + g * uGrain * (0.35 + c * (1.0 - c) * 2.6), 1.0); }`, THREE.NoBlending, /* glsl */ `
+    uniform sampler2D eye; uniform float uExp; varying vec2 vU; flat varying float vGain;
+    void main() { vU = uv; vGain = uExp * exp2(texture2D(eye, vec2(0.5)).r); gl_Position = vec4(position.xy, 0.0, 1.0); }`);
+  /**
+   * Colours like on film: AgX, the curve three.js also ships, with a little more contrast and colour. The formula is too long for every
+   * pixel of every picture, so the graphics chip works it out once for a cube of colours and looks them up there.
+   */
+  static fillTable(renderer: THREE.WebGLRenderer) {
+    if (Pipeline.table) return;
+    const cube = new THREE.WebGL3DRenderTarget(TABLE, TABLE, TABLE, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), m = new THREE.ShaderMaterial({ uniforms: { uZ: { value: 0 } }, vertexShader: FULL, depthTest: false, depthWrite: false, fragmentShader: /* glsl */ `
+      uniform float uZ; varying vec2 vU;
+      vec3 curve(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
+      vec3 screen(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+      void main() {
+        const mat3 fromRec = mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187);
+        const mat3 outset = mat3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826, -0.11060664309660323, 1.157823702216272, -0.11060664309660294, -0.016493938717834573, -0.016493938717834257, 1.2519364065950405);
+        vec3 c = curve(mix(vec3(${DARKEST}), vec3(1.0), (vec3(gl_FragCoord.xy, uZ + 0.5) - 0.5) / ${TABLE - 1}.0));
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = l + 1.36 * (pow(max(c, 0.0), vec3(1.46)) - l);
+        c = fromRec * pow(max(outset * c, 0.0), vec3(2.2));
+        // colours no screen can show stay below zero here and are cut off after the look-up; cut off here, their neighbours would be wrong too
+        vec3 s = screen(max(c, 0.0)), below = 0.58 * (screen(max(-c, 0.0) + 0.0031308) - 0.04045);
+        s = mix(s, smoothstep(0.0, 0.97, s), 0.42); // a gentle S-curve: deeper shadows, cleaner whites
+        gl_FragColor = vec4(mix(-below, s, step(0.0, c)), 1.0); }` }), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+    quad.frustumCulled = false; scene.add(quad);
+    for (let z = 0; z < TABLE; z++) { m.uniforms.uZ!.value = z; renderer.setRenderTarget(cube, z); renderer.render(scene, cam); }
+    renderer.setRenderTarget(null); m.dispose(); quad.geometry.dispose();
+    Pipeline.table = cube.texture;
+  }
+  private static table: THREE.Texture | null = null;
   private frame = 0;
 
   // ---- the camera adapts to dark and bright by itself, like an eye
@@ -126,10 +155,12 @@ export class Pipeline {
   constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage) {
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
+    Pipeline.fillTable(renderer); this.out.uniforms.uTable!.value = Pipeline.table;
+    stage.scene.matrixWorldAutoUpdate = false; // done once per picture, not once for the mirror image and once more for the picture itself
   }
 
-  private pass(uniforms: Record<string, THREE.IUniform>, fragmentShader: string, blending: THREE.Blending = THREE.NoBlending): THREE.ShaderMaterial {
-    return new THREE.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, blending, transparent: blending !== THREE.NoBlending, premultipliedAlpha: true });
+  private pass(uniforms: Record<string, THREE.IUniform>, fragmentShader: string, blending: THREE.Blending = THREE.NoBlending, vertexShader = FULL): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false, blending, transparent: blending !== THREE.NoBlending, premultipliedAlpha: true });
   }
   private draw(m: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
     this.quad.material = m as never;
@@ -157,7 +188,7 @@ export class Pipeline {
   }
 
   /** Mirrored view of buildings, aircraft and lamps, used by damp ground. */
-  private reflect(cam: THREE.PerspectiveCamera) {
+  private reflect(cam: THREE.PerspectiveCamera, film: boolean) {
     const g = this.stage.ground.uniforms;
     const on = (g.uWet!.value as number) > 0 && cam.position.y < 400;
     g.uReflOn!.value = on ? 1 : 0;
@@ -171,20 +202,26 @@ export class Pipeline {
     m.updateProjectionMatrix();
     const hidden = [...this.stage.notReflected, ...((g.uWet!.value as number) < 0.6 ? this.stage.small : [])].filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
+    if (!film) this.stage.mirrored(true);
     this.renderer.setRenderTarget(this.refl);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
     this.renderer.render(this.stage.scene, m);
+    if (!film) this.stage.mirrored(false);
     for (const o of hidden) o.visible = true;
     g.uRefl!.value = this.refl.texture;
   }
 
-  private scene(cam: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget) {
-    this.stage.ground.uniforms.uRes!.value.set(this.width, this.height);
-    // shadows are drawn once and shared by the reflection and the main picture
-    this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = this.stage.atmosphere.time.shadows || this.stage.atmosphere.skyProbe.visible || this.frame < 3;
-    this.reflect(cam);
+  private scene(cam: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget, film: boolean) {
+    const { shadowMap } = this.renderer, { stage } = this;
+    stage.ground.uniforms.uRes!.value.set(this.width, this.height);
+    stage.scene.updateMatrixWorld(); stage.gather(cam);
+    // shadows are drawn once and shared by the mirror image and the picture. Live, the mirror image comes first and shows those of the
+    // picture before, so that they are always thrown by the detailed aircraft
+    const shadows = stage.atmosphere.time.shadows || stage.atmosphere.skyProbe.visible || this.frame < 3;
+    shadowMap.autoUpdate = false; shadowMap.needsUpdate = film && shadows;
+    this.reflect(cam, film);
+    if (!film) shadowMap.needsUpdate = shadows;
     this.renderer.setRenderTarget(target);
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.clear();
@@ -230,7 +267,7 @@ export class Pipeline {
     a.focusShadow(f.center, f.radius, f.height);
     // the depth is needed only for the hot air; handing it over costs time
     const warm = this.stage.heat.seen(cam, this.height); this.main.resolveDepthBuffer = warm;
-    this.scene(cam, this.main);
+    this.scene(cam, this.main, false);
     this.finish(this.main.texture, null, warm && this.shimmer(cam, this.main));
   }
 
@@ -293,7 +330,7 @@ export class Pipeline {
       const y = ((i * 0.61803398875) % 1) * 0.97 + 0.03, ang = i * 2.399963 + 0.7, r = Math.sqrt(1 - y * y);
       d.set(r * Math.cos(ang), y, r * Math.sin(ang));
       a.aim(a.skyProbe, d, f.center, f.radius, f.height);
-      this.scene(c, this.single);
+      this.scene(c, this.single, true);
       const u = this.add.uniforms;
       u.uWarm!.value = this.shimmer(c, this.single) ? 1 : 0; u.warm!.value = this.warm.texture;
       u.t!.value = this.single.texture;

@@ -118,7 +118,7 @@ try {
     for (const mode of modes) console.log(await page.evaluate(async ({ mode, seconds, time }) => {
       const d = window.demo, { cameras } = d.live; if (location.search.includes('fixed')) d.resize(1920, 1080);
       cameras.set(mode, null, false);
-      const wait = () => new Promise((r) => requestAnimationFrame(r)); for (let i = 0; i < 20; i++) await wait();
+      const wait = () => new Promise((r) => requestAnimationFrame(r)); for (let i = 0; i < (location.search.includes('fixed') ? 20 : 100); i++) await wait(); // without a fixed size: until the sharpness has settled
       const t = []; let last = performance.now(); const end = last + seconds * 1000; while (last < end) { await wait(); const n = performance.now(); t.push(n - last); last = n; }
       t.sort((a, b) => a - b);
       return `${time} ${mode.padEnd(8)} ${((1000 * t.length) / t.reduce((a, b) => a + b, 0)).toFixed(1)} fps, slowest 5% over ${t[Math.floor(t.length * 0.95)].toFixed(0)} ms, ${d.renderer.info.render.calls} draws, ${Math.round(d.renderer.info.render.triangles / 1000)}k triangles, ${d.live.sim.stillMoving.length} moving, drawn at ${d.renderer.domElement.width}x${d.renderer.domElement.height}`;

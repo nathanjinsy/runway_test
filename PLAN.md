@@ -121,13 +121,17 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 | `src/sim/crew.ts`, `tug.ts` | Ground crews, jet bridges and tugs |
 | `src/world/*.ts` | Materials, sky and light, ground, markings, buildings, vehicles, signs, countryside, road traffic |
 | `src/aircraft/*.ts` | Measurements of each type, plane geometry, liveries, moving parts |
+| `src/aircraft/build.worker.ts`, `src/world/photos.worker.ts` | Helpers beside the page: they build and paint the aircraft, and unpack the ground photos |
+| `src/aircraft/paint.ts` | Brings the paint to the graphics chip: at once when an aircraft appears, otherwise in thin strips |
 | `src/film/recorder.ts`, `studio.ts` | One film frame or photo in full quality; MP4 export; the Photo and Film buttons |
 | `src/film/scenes.ts`, `player.ts` | The scenes of the finished film, and playing them frame by frame |
 | `src/world/heat.ts` | Hot air behind the engines |
 | `src/world/flood.ts`, `night.ts`, `smoke.ts`, `trails.ts` | Light of the lamps, lights of towns and cars, tyre smoke and spray, contrails |
 | `src/view/director.ts`, `spots.ts`, `cameras.ts` | What the automatic camera shows, where cameras stand, how they move |
 | `src/view/*.ts`, `src/ui/*`, `src/main.ts`, `index.html` | Picture, effects, control bar, labels, startup |
-| `scripts/fetch-assets.mjs` | One-time download. Shading is calculated at start-up instead, which takes under a second |
+| `scripts/fetch-assets.mjs`, `bake-*.mjs` | One-time download, and preparing the photos. Shading is calculated at start-up instead, which takes under a second |
+| `scripts/start.mjs` | `npm start`: builds the page if something has changed, and opens it |
+| `README.md` | What this is, how to start it, all keys |
 | `tests/*.test.ts`, `scripts/check-*.mjs` | Simulation tests; screenshot and frame-rate checks |
 
 Pavement, markings and routes all come from `layout.ts`, so they always match. Existing config files are kept; `package.json` gains `mediabunny`.
@@ -248,7 +252,7 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 | 4 | Done and approved; see `review/step4/index.html` |
 | 5 | Done; see `review/step5/index.html` |
 | 6 | Done and approved; see `review/step6/index.html` |
-| 7 | In progress |
+| 7 | Done; see `review/step7/index.html` |
 
 Measured in step 1 on this PC (Intel UHD 620, 1920 × 1080, 5 aircraft):
 
@@ -337,9 +341,19 @@ Results of step 6:
 - Checks: every picture of the film was decoded and compared with its frame. None is missing, damaged or in the wrong place; the average difference is 0.9 of 255. No brightness jumps within scenes. All 61 tests pass, 16 of them new. Every button and key works, and all cameras were checked again in all lights.
 - Live speed with 8 aircraft, automatic resolution and the charger connected: 40 to 60 fps by day, 31 to 57 at sunset, 33 to 55 at night. The gate is the slowest view.
 
-To do in later steps:
+Results of step 7:
 
-- Step 7: speed of the gate at sunset (sun, lamps and reflections together), start-up time, `README.md`.
+- **Start**: `npm start` opens a ready-built version. A picture from the film is there at once; the airport is live after 4 to 5 seconds instead of 6.5, and after about 7 instead of 12 the very first time (measured in turn on this PC, new browser each time). Helpers build the aircraft and unpack the photos beside the page, the shaders are compiled early and side by side, and aircraft that are not needed yet get their paint later.
+- **Speed**, with 8 aircraft and automatic resolution: 41 to 60 fps by day, 39 to 60 at sunset, 42 to 60 at night, so every view is well above the 30 fps of the plan. The gate at sunset went from 31 to 39. The tower gained most: the graphics chip needs half the time.
+- Where the time went: things hidden behind the terminal were worked out first and then covered; parked cars and ground crews outside the picture were drawn, twice with their shadows; every pixel of the ground looked through all aircraft; near aircraft were mirrored in full detail; the colour formula ran for every pixel and is now a table.
+- **Sharper**: this screen has 125% scaling, and the demo did not use all its pixels. Views that run fast enough now do (runway, tower, window, sometimes the cockpit).
+- Checked with pictures of the same moments before and after, in all lights: the average difference is about 0.5 of 255. A first set showed only parked aircraft, because the script had left out the traffic direction; it was repeated with moving traffic and landing lights.
+- Corrected on the way, all old mistakes: on busy roads some cars were not drawn, only their lamps; the red lamps of cars were inside the car, and near cars had one lamp instead of two; the headlamps and the roof lamp of the tugs were slightly out of place.
+- Three moments of the finished film were drawn again and match it, so the film did not have to be made anew.
+- Watched from start to end: an arrival and a departure in each direction.
+- Checks: all 61 tests pass; every button and key works; all cameras in all lights; photo and film buttons; no errors in the browser.
+
+All steps of this plan are done. Ideas that were left out on purpose: sound, flying the aircraft yourself.
 
 After each step I update `PLAN.md` and show pictures of the result.
 

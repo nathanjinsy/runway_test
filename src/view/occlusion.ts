@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+/** For pictures of which only the depth counts. One for all, so that its shader is compiled only once. */
+export const plain = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
 /**
  * Soft contact shading on the ground: how much sky each spot sees past the given objects.
  * Renders the objects from many directions once at start-up and averages the shadows. Several results can share one
@@ -14,7 +17,7 @@ export function bakeGroundOcclusion(renderer: THREE.WebGLRenderer, objects: THRE
   const scene = new THREE.Scene();
   const parent = objects.parent;
   scene.add(objects);
-  scene.overrideMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  scene.overrideMaterial = plain;
   const cam = new THREE.OrthographicCamera();
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -72,6 +75,5 @@ export function bakeGroundOcclusion(renderer: THREE.WebGLRenderer, objects: THRE
   renderer.shadowMap.autoUpdate = shadows;
   if (parent) parent.add(objects); else scene.remove(objects);
   depth.dispose();
-  (scene.overrideMaterial as THREE.Material).dispose();
   return sum.texture;
 }

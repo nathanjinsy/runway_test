@@ -101,7 +101,7 @@ export class TrafficView {
       const [x, z, heading] = u.at(u.s), [front, back] = BODY[u.kind];
       if (u.v || u.s > 1) lit.push({ x, z, heading, front: front * 1.25, back: back * 1.25, moving: u.v > 0.05, ...(u.kind === 'galley' || u.kind === 'fuel' || u.kind === 'loader' ? { beacon: [front * 0.8, u.kind === 'loader' ? 3 : 3.1] as const } : {}) });
     }
-    for (const t of this.sim.tugs) if (t.state !== 'home') lit.push({ x: t.x, z: t.z, heading: t.heading, front: 8.8, back: 0, moving: true, beacon: [6, 2.7] });
+    for (const t of this.sim.tugs) if (t.state !== 'home') lit.push({ x: t.x, z: t.z, heading: t.heading, front: 8.98, back: 0, moving: true, beacon: [6, 2.75, 0.69] });
   }
 
   /** Where an aircraft is drawn right now. */

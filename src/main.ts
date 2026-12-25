@@ -5,7 +5,6 @@ import { SHOTS, type Shot } from './film/shots';
 import { Studio } from './film/studio';
 import { Bar, type BarActions } from './ui/bar';
 import { BRAND, Tags, planeAt } from './ui/tags';
-import { setPaintSharpness } from './aircraft/livery';
 import { TIMES, type TimeName } from './world/atmosphere';
 import type { Dir } from './sim/routes';
 import { FLEET, Traffic, type TrafficOptions } from './sim/traffic';
@@ -16,7 +15,7 @@ import { TrafficView } from './view/traffic';
 import { createWorld, type World } from './world/world';
 
 const q = new URLSearchParams(location.search);
-const label = document.querySelector<HTMLDivElement>('#status')!;
+const cover = document.querySelector<HTMLDivElement>('#start')!, label = document.querySelector<HTMLParagraphElement>('#status')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: q.has('capture') });
@@ -44,11 +43,20 @@ function pose(s: Shot, w: World, colours: number) {
   w.stage.focus.height = s.shadow.height;
 }
 
+const crafts = Math.min(8, Number(q.get('planes') ?? 8));
+/** The traffic a viewer sees first; it has been running for a while, so that something is already going on. */
+const begin = () => {
+  const t = new Traffic({ seed: Number(q.get('seed') ?? Math.floor(Math.random() * 1e6)), dir: q.get('dir') === 'left' ? -1 : 1, maxPlanes: crafts, windEvery: 1500, fleet: FLEET });
+  t.advance(150);
+  return t;
+};
+
 async function start() {
   const t0 = performance.now();
-  setPaintSharpness(Number(q.get('sharp') ?? (q.has('capture') ? 0.75 : 0.5)));
+  /** What happened when, in milliseconds since the page was opened. */
   const steps: [string, number][] = [];
-  const world = await createWorld(renderer, `${import.meta.env.BASE_URL}assets/`, Math.min(8, Number(q.get('planes') ?? 8)), (s) => { label.textContent = s; steps.push([s, Math.round(performance.now() - t0)]); }, (q.get('time') ?? 'day') in TIMES ? ((q.get('time') ?? 'day') as TimeName) : 'day');
+  let traffic: Traffic | null = null;
+  const world = await createWorld(renderer, `${import.meta.env.BASE_URL}assets/`, crafts, (s, done) => { label.textContent = s; cover.style.setProperty('--done', String(done)); steps.push([s, Math.round(performance.now())]); }, (q.get('time') ?? 'day') in TIMES ? ((q.get('time') ?? 'day') as TimeName) : 'day', Number(q.get('sharp') ?? (q.has('capture') ? 0.75 : 0.5)), () => { Pipeline.fillTable(renderer); if (!q.has('capture')) traffic = begin(); });
   const setLight = (name: TimeName) => { const t = world.setTime(name); pipe.exposure = t.exposure; pipe.bloom = t.bloom; pipe.adapt = t.adapt; };
   const pipe = new Pipeline(renderer, world.stage);
   pipe.instant = q.has('capture');
@@ -94,9 +102,9 @@ async function start() {
   };
   Object.assign(window, { demo: api });
 
-  label.remove();
   let raf = 0;
-  if (q.has('capture')) return;
+  if (q.has('capture')) { cover.remove(); return; }
+  label.textContent = 'Ready'; cover.style.setProperty('--done', '1');
   // after sleep or a driver update the graphics chip may have forgotten everything: start again
   canvas.addEventListener('webglcontextlost', () => { if (performance.now() > 30000) location.reload(); });
   live();
@@ -105,8 +113,7 @@ async function start() {
 
   function live() {
     const asked = q.get('time') as TimeName | null, wanted = q.get('view') as Mode | null;
-    const sim = new Traffic({ seed: Number(q.get('seed') ?? Math.floor(Math.random() * 1e6)), dir: q.get('dir') === 'left' ? -1 : 1, maxPlanes: world.planes.length, windEvery: 1500, fleet: FLEET });
-    sim.advance(150); // so that something is already going on
+    const sim = traffic ?? begin();
     const view = new TrafficView(world, sim), cameras = new Cameras(camera, canvas, world.stage, view);
     const $ = <T extends HTMLElement>(id: string) => document.querySelector<T>(id)!;
     let rate = 1, paused = false, waiting = false, names = true, time: TimeName = asked && asked in TIMES ? asked : 'day', fading = 0;
@@ -129,17 +136,28 @@ async function start() {
       dissolve(1.1); setLight(name); pipe.cut();
     };
 
-    // --- on a warm or busy PC the picture is drawn a little smaller and stretched, so that motion stays smooth
+    // --- on a warm or busy PC the picture is drawn a little smaller and stretched, so that motion stays smooth. Many screens have more
+    // pixels than the page has units (125% in the Windows display settings, for example); views that are drawn fast enough use them all
     let scale = 1, slow = 0, frames = 0;
+    const sharpest = Math.max(1, Math.min(1.5, devicePixelRatio)), manages = new Map<string, { sharp: boolean; at: number }>();
     const fit = () => resize(Math.round(innerWidth * scale), Math.round(innerHeight * scale));
+    const draw = (next: number) => { if (Math.abs(next - scale) > 0.01) { scale = next; fit(); } };
+    /** What is known about the present view: can it be drawn with all pixels? It may be tried again after two minutes. */
+    const known = () => { const m = manages.get(`${cameras.kind} ${time}`); return m && performance.now() - m.at < 120000 ? m.sharp : undefined; };
+    const learn = (sharp: boolean) => manages.set(`${cameras.kind} ${time}`, { sharp, at: performance.now() });
     const adapt = (seconds: number) => {
       slow += seconds;
       if (++frames < 45) return;
       const mean = slow / frames;
       slow = frames = 0;
-      const next = mean > 1 / 31 ? Math.max(0.75, scale - 0.07) : mean < 1 / 38 ? Math.min(1, scale + 0.05) : scale;
-      if (Math.abs(next - scale) > 0.01) { scale = next; fit(); }
+      if (scale > 1) { const good = mean < 1 / 40; learn(good); if (!good) draw(1); }
+      else if (mean > 1 / 31) draw(Math.max(0.75, scale - 0.07));
+      else if (scale < 1) { if (mean < 1 / 38) draw(Math.min(1, scale + 0.05)); }
+      else if (sharpest > 1 && mean < 1 / 52 && known() !== false) draw(sharpest);
     };
+    /** With another view the sharpness may change at once, because nobody can see the step then. */
+    let seen = '';
+    const adaptToView = () => { if (cameras.kind === seen || q.has('fixed')) return; seen = cameras.kind; slow = frames = 0; if (scale > 1 && known() !== true) draw(1); else if (scale === 1 && known()) draw(sharpest); };
     addEventListener('resize', () => { if (studio.busy) return; fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); });
     fit();
     setLight(time); pipe.cut();
@@ -217,9 +235,10 @@ async function start() {
     };
 
     if (wanted && MODES.includes(wanted)) cameras.set(wanted, null, false); else cameras.set('auto', null, false);
-    let last = performance.now();
+    let last = performance.now(), shown = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
+      if (++shown === 3) { steps.push(['Live', Math.round(performance.now())]); cover.classList.add('gone'); setTimeout(() => cover.remove(), 1200); } // two pictures are on the screen
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!q.has('fixed')) adapt(dt);
@@ -228,13 +247,14 @@ async function start() {
       world.update(dt * view.rate);
       world.setLineWeight(cameras.kind === 'sketch' ? 2.6 : cameras.kind === 'air' ? 1.4 : 1.1, cameras.kind === 'sketch');
       if (waiting) nextLanding();
-      cameras.update(dt);
+      cameras.update(dt); adaptToView();
       if (now - told > 200) { told = now; tell(); }
       // the same lamps the pilot sees, as the left-hand row shows them: the outer units turn white first
       const whites = landing()?.whites ?? null;
       papi.hidden = whites === null;
       if (whites !== null) { lamps.forEach((l, i) => l.classList.toggle('white', i < whites)); put(word, PAPI_WORDS[whites]!); }
       tags.update(names && (cameras.kind === 'sketch' || cameras.kind === 'air' || cameras.kind === 'tower'), sim.planes, camera, (p) => view.where(p), innerWidth, innerHeight);
+      world.paintMore();
       renderer.info.reset();
       pipe.live(camera);
       if (fading) { old.style.transition = `opacity ${fading}s ease-out`; old.style.opacity = '0'; fading = 0; }

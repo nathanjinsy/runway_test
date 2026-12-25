@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { loadPicture } from './photos';
+import { plain } from '../view/occlusion';
 
 /** One time of day: which sky photo, how it is turned, and the light that goes with it. */
 export interface TimeOfDay {
@@ -73,6 +75,8 @@ export const shared = {
   uFlood: { value: null as THREE.Texture | null }, uFloodMin: { value: new THREE.Vector3() }, uFloodInv: { value: new THREE.Vector3() }, uFloodOn: { value: 0 }, uFloodSoft: { value: 0 }, uFloodColor: { value: new THREE.Color(1, 0.92, 0.79) },
   /** Landing lights: place and direction of each aircraft; strength of its landing lights and nose light, and height. */
   uBeam: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uBeamK: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBeamOn: { value: 0 },
+  /** How many entries of the list above are in use for this picture. */
+  uBeamN: { value: 0 },
 };
 
 export const HAZE_GLSL = /* glsl */ `
@@ -97,11 +101,11 @@ vec3 applyHaze(vec3 col, vec3 toPoint, float camY) {
 
 /** Light of the aircraft's own lamps on level ground at a point. */
 export const BEAMS_GLSL = /* glsl */ `
-uniform vec4 uBeam[8]; uniform vec3 uBeamK[8]; uniform float uBeamOn;
+uniform vec4 uBeam[8]; uniform vec3 uBeamK[8]; uniform float uBeamOn; uniform int uBeamN;
 float beams(vec2 p) {
   float e = 0.0;
-  for (int i = 0; i < 8; i++) {
-    vec3 k = uBeamK[i]; if (k.x + k.y <= 0.0) continue;
+  for (int i = 0; i < uBeamN; i++) {
+    vec3 k = uBeamK[i];
     vec2 rel = p - uBeam[i].xy; float along = dot(rel, uBeam[i].zw); if (along < 2.0 || along > 900.0) continue;
     float across = dot(rel, vec2(-uBeam[i].w, uBeam[i].z)); if (abs(across) > 6.0 + along * 0.7) continue;
     float h = k.z + 3.4, a2 = along * along + across * across, d2 = a2 + h * h, side = atan(across, along), down = atan(h, along) - 0.055;
@@ -265,29 +269,28 @@ export class Atmosphere {
 
   private base = '';
   private coming = new Map<string, Promise<void>>();
-  has(s: string) { return this.skyTex.has(s) && this.envRaw.has(s); }
-  /** Fetches sky photos; those already here or on their way are not fetched twice. */
-  async load(base: string, skies: readonly string[]) {
+  /** Fetches the first sky. Its light is needed early and is small; `photo` is done when the large photo is here as well. */
+  load(base: string, sky: string): { light: Promise<void>; photo: Promise<void> } {
     this.base = base;
-    this.meta ??= await (await fetch(`${base}sky/sky.json`)).json();
-    await Promise.all(skies.map((s) => this.fetch(s)));
+    const photo = this.fetch(sky);
+    return { light: Promise.all([fetch(`${base}sky/sky.json`).then(async (r) => { this.meta = await r.json(); }), this.light.get(sky)]).then(() => {}), photo };
   }
+  private light = new Map<string, Promise<void>>();
+  /** Fetches a sky, unless it is already here or on its way. */
   fetch(s: string): Promise<void> {
     const known = this.coming.get(s); if (known) return known;
-    const base = this.base, loader = new THREE.TextureLoader(), job = (async () => {
-      const [bin, tex] = await Promise.all([fetch(`${base}sky/${s}.bin`).then((r) => r.arrayBuffer()), loader.loadAsync(`${base}sky/${s}.jpg`)]);
-      this.envRaw.set(s, new Uint16Array(bin));
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.generateMipmaps = false;
-      tex.minFilter = THREE.LinearFilter;
-      tex.colorSpace = THREE.NoColorSpace;
-      this.skyTex.set(s, tex);
-    })();
+    const { texture: tex, ready } = loadPicture(`${this.base}sky/${s}.jpg`), light = fetch(`${this.base}sky/${s}.bin`).then(async (r) => { this.envRaw.set(s, new Uint16Array(await r.arrayBuffer())); });
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    this.skyTex.set(s, tex); this.light.set(s, light);
+    const job = Promise.all([ready, light]).then(() => {});
     this.coming.set(s, job);
     return job;
   }
 
   set(time: TimeOfDay) {
+    if (time === this.time) return;
     this.time = time;
     const m = this.meta[time.sky]!;
     const raw = this.envRaw.get(time.sky)!;
@@ -385,7 +388,8 @@ export class Atmosphere {
 
   /** Draws the shadows of things that never move, seen from the sun, for the present time of day. */
   bakeStill(renderer: THREE.WebGLRenderer, objects: THREE.Object3D, casters: readonly THREE.Mesh[]) {
-    shared.uStillOn.value = 0;
+    if (this.baked === this.time) return;
+    this.baked = this.time; shared.uStillOn.value = 0;
     if (!this.time.shadows) return; // no sun to speak of
     const W = 6144, H = 2048, cam = new THREE.OrthographicCamera(), box = new THREE.Box3(), v = new THREE.Vector3(), lo = new THREE.Vector3(1e9, 1e9, 1e9), hi = new THREE.Vector3(-1e9, -1e9, -1e9);
     cam.up.set(0, 1, 0); cam.position.copy(this.sunDir); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
@@ -403,16 +407,15 @@ export class Atmosphere {
       this.still = new THREE.WebGLRenderTarget(W, H, { depthTexture: depth, generateMipmaps: false, format: THREE.RedFormat }); // only the depth is used
     }
     const scene = new THREE.Scene(), parent = objects.parent, before = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
-    scene.add(objects); scene.overrideMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    scene.add(objects); scene.overrideMaterial = plain;
     renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(this.still); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, cam);
     renderer.setRenderTarget(before); renderer.shadowMap.autoUpdate = auto;
     for (const o of hidden) o.visible = true;
     if (parent) parent.add(objects);
-    (scene.overrideMaterial as THREE.Material).dispose();
     shared.uStillM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     shared.uStill.value = this.still.depthTexture; shared.uStillOn.value = 1;
   }
-  private still: THREE.WebGLRenderTarget | null = null;
+  private still: THREE.WebGLRenderTarget | null = null; private baked: TimeOfDay | null = null;
 
   /** Points the sun's shadow at the subject. A smaller radius gives sharper shadows. */
   focusShadow(center: THREE.Vector3, radius: number, height = 90) {

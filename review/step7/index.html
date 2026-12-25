@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo, step 7: faster and finished</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img { display: block; width: 100%; height: auto; border-radius: 6px; background: #16181b; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px 14px; }
+  .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 14px; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 18px 6px 0; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; min-width: 150px; font-weight: 400; }
+  thead th { font-weight: 600; color: var(--soft); font-size: 15px; }
+  .scroll { overflow-x: auto; }
+  kbd, code { font: 600 14px "Segoe UI", system-ui, sans-serif; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff; padding: 1px 8px; }
+  @media (max-width: 900px) { .pair, .three { grid-template-columns: 1fr; } .four { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Faster, sharper, finished</h1>
+  <p class="soft">The last step: a quicker start, smoother pictures, and a README. Close the old window, then run <code>npm start</code> to see it.</p>
+
+  <h2>The start</h2>
+  <p>A picture from the film is there at once and fades into the live airport after 4 to 5 seconds. Before, it was a dark page for 6.5 seconds, and 12 the very first time; now the first time takes about 7.</p>
+  <div class="three">
+    <figure><img src="start-1.jpg" width="960" height="460" alt="The start screen: a take-off at sunset, with the text Building the aircraft"><figcaption>At once</figcaption></figure>
+    <figure><img src="start-2.jpg" width="960" height="460" alt="The start picture fades into the live airport"><figcaption>Fading over</figcaption></figure>
+    <figure><img src="start-3.jpg" width="960" height="460" alt="The live airport with its control bar"><figcaption>Live</figcaption></figure>
+  </div>
+
+  <h2>Pictures per second</h2>
+  <p>With 8 aircraft, on this PC with the charger connected. More is smoother; the plan asked for at least 30.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>View</th><th>Day</th><th>Sunset</th><th>Night</th><th>Sunset, before</th></tr></thead>
+    <tbody>
+      <tr><td>Gate</td><td>46</td><td>39</td><td>45</td><td>31</td></tr>
+      <tr><td>Air</td><td>46</td><td>40</td><td>46</td><td>39</td></tr>
+      <tr><td>Follow</td><td>44</td><td>40</td><td>44</td><td>39</td></tr>
+      <tr><td>Tower</td><td>60</td><td>60</td><td>60</td><td>45</td></tr>
+      <tr><td>Runway</td><td>60</td><td>60</td><td>60</td><td class="soft">not measured</td></tr>
+      <tr><td>Pilot</td><td>50</td><td>47</td><td>42</td><td class="soft">not measured</td></tr>
+      <tr><td>Window</td><td>43</td><td>41</td><td>48</td><td class="soft">not measured</td></tr>
+      <tr><td>Map</td><td>41</td><td>45</td><td>50</td><td class="soft">not measured</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Sharper</h2>
+  <p>The screen of this PC has more pixels than the demo used. Views that run fast enough now use them all, most often Runway, Tower and Window. Look at the cockpit windows and the edges of the engines.</p>
+  <div class="pair">
+    <figure><img src="sharp-before.jpg" width="960" height="540" alt="An aircraft on the runway, slightly soft"><figcaption>Before, enlarged</figcaption></figure>
+    <figure><img src="sharp-after.jpg" width="960" height="540" alt="The same aircraft with sharper windows and edges"><figcaption>Now, enlarged</figcaption></figure>
+  </div>
+
+  <h2>Four flights, watched from start to end</h2>
+  <h3>Traffic from left to right</h3>
+  <div class="four">
+    <figure><img src="right-5.jpg" width="640" height="360" alt="United on the approach over fields"><figcaption>United comes in</figcaption></figure>
+    <figure><img src="right-6.jpg" width="640" height="360" alt="United touches down"><figcaption>Touchdown</figcaption></figure>
+    <figure><img src="right-7.jpg" width="640" height="360" alt="United leaves the runway"><figcaption>Leaving the runway</figcaption></figure>
+    <figure><img src="right-8.jpg" width="640" height="360" alt="United at gate 2 with vehicles around it"><figcaption>At gate 2</figcaption></figure>
+    <figure><img src="right-1.jpg" width="640" height="360" alt="Delta rolls across the apron"><figcaption>Delta rolls out</figcaption></figure>
+    <figure><img src="right-2.jpg" width="640" height="360" alt="Delta on the runway, seen from the front"><figcaption>Take-off</figcaption></figure>
+    <figure><img src="right-3.jpg" width="640" height="360" alt="Delta climbs away"><figcaption>Climbing away</figcaption></figure>
+  </div>
+  <h3>Traffic from right to left</h3>
+  <div class="four">
+    <figure><img src="left-5.jpg" width="640" height="360" alt="FedEx on the approach over fields"><figcaption>FedEx comes in</figcaption></figure>
+    <figure><img src="left-6.jpg" width="640" height="360" alt="FedEx touches down"><figcaption>Touchdown</figcaption></figure>
+    <figure><img src="left-7.jpg" width="640" height="360" alt="FedEx leaves the runway"><figcaption>Leaving the runway</figcaption></figure>
+    <figure><img src="left-8.jpg" width="640" height="360" alt="FedEx at the cargo hall"><figcaption>At the cargo hall</figcaption></figure>
+    <figure><img src="left-0.jpg" width="640" height="360" alt="A tug pushes American back"><figcaption>American is pushed back</figcaption></figure>
+    <figure><img src="left-1.jpg" width="640" height="360" alt="American rolls across the apron"><figcaption>Rolling out</figcaption></figure>
+    <figure><img src="left-2.jpg" width="640" height="360" alt="American on the runway, seen from the front"><figcaption>Take-off</figcaption></figure>
+    <figure><img src="left-3.jpg" width="640" height="360" alt="American climbs away"><figcaption>Climbing away</figcaption></figure>
+  </div>
+
+  <h2>Small mistakes corrected</h2>
+  <p>At night the red lamps of cars were hidden inside the cars, and near cars had one lamp instead of two. On busy roads some cars were missing altogether. The lamps of the tugs were slightly out of place.</p>
+  <div class="pair">
+    <figure><img src="cars.jpg" width="1280" height="720" alt="The motorway at night: white lamps on one side, red on the other"><figcaption>The motorway behind the airport at night</figcaption></figure>
+    <figure><img src="tug.jpg" width="960" height="540" alt="A tug at night with two headlamps and an orange lamp on its roof"><figcaption>A tug at night</figcaption></figure>
+  </div>
+</main>
+</body>
+</html>
