@@ -1,8 +1,16 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Pipeline } from './view/pipeline';
-import { createWorld, type World } from './world/world';
 import { SHOTS, type Shot } from './film/shots';
+import { Bar, type BarActions } from './ui/bar';
+import { BRAND, Tags, planeAt } from './ui/tags';
+import { setPaintSharpness } from './aircraft/livery';
+import { TIMES, type TimeName } from './world/atmosphere';
+import type { Dir } from './sim/routes';
+import { FLEET, Traffic, type TrafficOptions } from './sim/traffic';
+import { PAPI_WORDS, card, news } from './ui/info';
+import { Cameras, type Mode } from './view/cameras';
+import { Pipeline } from './view/pipeline';
+import { TrafficView } from './view/traffic';
+import { createWorld, type World } from './world/world';
 
 const q = new URLSearchParams(location.search);
 const label = document.querySelector<HTMLDivElement>('#status')!;
@@ -15,15 +23,12 @@ renderer.toneMapping = THREE.NoToneMapping;
 renderer.info.autoReset = false;
 
 const camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.8, 60000);
-let shot: Shot = SHOTS[q.get('view') ?? 'closeup'] ?? SHOTS.closeup!;
 
-function frame(s: Shot, w: World, p: Pipeline, colours: number) {
-  shot = s;
-  const t = w.setTime(s.time);
-  p.exposure = t.exposure;
-  p.bloom = t.bloom;
-  w.setSketchColours(colours);
+/** Sets up a posed picture, without traffic. */
+function pose(s: Shot, w: World, colours: number) {
   w.setLineWeight(s.lineWeight ?? 1.1, s.position[1] > 2000);
+  w.setSketchColours(colours);
+  w.parkSpares();
   s.stage(w, 0);
   camera.fov = s.fov;
   camera.position.set(...s.position);
@@ -38,64 +43,194 @@ function frame(s: Shot, w: World, p: Pipeline, colours: number) {
 
 async function start() {
   const t0 = performance.now();
-  const world = await createWorld(renderer, `${import.meta.env.BASE_URL}assets/`, Number(q.get('planes') ?? 5), (s) => { label.textContent = s; });
+  setPaintSharpness(Number(q.get('sharp') ?? (q.has('capture') ? 0.75 : 0.5)));
+  const steps: [string, number][] = [];
+  const world = await createWorld(renderer, `${import.meta.env.BASE_URL}assets/`, Math.min(8, Number(q.get('planes') ?? 8)), (s) => { label.textContent = s; steps.push([s, Math.round(performance.now() - t0)]); }, (q.get('time') ?? 'day') in TIMES ? ((q.get('time') ?? 'day') as TimeName) : 'day');
+  const setLight = (name: TimeName) => { const t = world.setTime(name); pipe.exposure = t.exposure; pipe.bloom = t.bloom; pipe.adapt = t.adapt; };
   const pipe = new Pipeline(renderer, world.stage);
+  pipe.instant = q.has('capture');
   const resize = (w: number, h: number) => { renderer.setPixelRatio(1); renderer.setSize(w, h, false); pipe.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); };
-  const colours = Number(q.get('colours') ?? 0);
-  frame(shot, world, pipe, colours);
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const wait = () => { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); };
 
   /** Used by the check scripts to take pictures and measure speed. */
   const api = {
-    loadMs: performance.now() - t0,
+    loadMs: performance.now() - t0, steps,
     gpu: (() => { const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? String(gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) : 'unknown'; })(),
     async shoot(o: { view: string; quality: 'live' | 'film'; colours?: number; width: number; height: number; samples?: number; tweak?: string }) {
       cancelAnimationFrame(raf);
       const s = SHOTS[o.view]!;
       resize(o.width, o.height);
-      frame(s, world, pipe, o.colours ?? 0);
+      await api.time(s.time);
+      pose(s, world, o.colours ?? 0);
       if (o.tweak) new Function('camera', 'world', 'pipe', 'THREE', o.tweak)(camera, world, pipe, THREE);
+      return api.render(o, s.aperture, camera.position.distanceTo(new THREE.Vector3(...s.focusOn)), (k) => s.stage(world, k));
+    },
+    /** Draws the scene as it stands. */
+    async render(o: { quality: 'live' | 'film'; samples?: number }, aperture = 0, focusDistance = 100, shutter?: (k: number) => void) {
       renderer.info.reset();
       const t = performance.now();
       if (o.quality === 'live') pipe.live(camera);
-      else await pipe.film(camera, { samples: o.samples ?? 32, aperture: s.aperture, focusDistance: camera.position.distanceTo(new THREE.Vector3(...s.focusOn)), shutter: (k) => s.stage(world, k) });
+      else await pipe.film(camera, { samples: o.samples ?? 32, aperture, focusDistance, shutter });
       wait();
-      return { ms: performance.now() - t, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+      return { ms: performance.now() - t, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, light: (() => { const r = pipe.readings(); return `brightness ${r.brightness.toFixed(3)}, corrected ${r.stops.toFixed(2)} stops`; })() };
     },
-    planeTriangles: world.planes[0]!.craft.triangles,
-    world, pipe, camera, renderer,
+    planeTriangles: world.planes.map((p) => p.craft.triangles)[0],
+    world, pipe, camera, renderer, resize, THREE,
+    /** Changes the light only. */
+    async time(name: TimeName) { await world.ready(name); setLight(name); },
+    /** Starts traffic for pictures and speed checks; the caller moves time itself. */
+    traffic(options: TrafficOptions) {
+      const view = new TrafficView(world, new Traffic({ fleet: FLEET, ...options }));
+      const cameras = new Cameras(camera, canvas, world.stage, view);
+      world.setLineWeight(1.1);
+      return { view, sim: view.sim, cameras };
+    },
   };
   Object.assign(window, { demo: api });
 
-  const controls = new OrbitControls(camera, canvas);
-  controls.target.set(...shot.target);
-  controls.maxPolarAngle = Math.PI * 0.6; // may look slightly upwards; the loop below keeps the camera above ground
-  controls.enableDamping = true;
-  let raf = 0, last = performance.now();
-  const loop = (now: number) => {
-    raf = requestAnimationFrame(loop);
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now;
-    controls.update();
-    camera.position.y = Math.max(1.2, camera.position.y);
-    world.update(dt);
-    renderer.info.reset();
-    pipe.live(camera);
-  };
   label.remove();
+  let raf = 0;
   if (q.has('capture')) return;
-  const fit = () => resize(innerWidth, innerHeight);
-  addEventListener('resize', fit);
-  fit();
-  // number keys switch between the prepared views; C blends towards the sketch colours
-  let k = colours;
-  addEventListener('keydown', (e) => {
-    const names = Object.keys(SHOTS), n = Number(e.key) - 1;
-    if (names[n]) { frame(SHOTS[names[n]]!, world, pipe, k); fit(); controls.target.set(...shot.target); }
-    if (e.key === 'c') { k = k > 0.5 ? 0 : 1; world.setSketchColours(k); }
-  });
-  raf = requestAnimationFrame(loop);
+  // after sleep or a driver update the graphics chip may have forgotten everything: start again
+  canvas.addEventListener('webglcontextlost', () => { if (performance.now() > 30000) location.reload(); });
+  live();
+
+  // ---------------------------------------------------------------- the live demo
+
+  function live() {
+    const asked = q.get('time') as TimeName | null, wanted = q.get('view') as Mode | null;
+    const sim = new Traffic({ seed: Number(q.get('seed') ?? Math.floor(Math.random() * 1e6)), dir: q.get('dir') === 'left' ? -1 : 1, maxPlanes: world.planes.length, windEvery: 1500, fleet: FLEET });
+    sim.advance(150); // so that something is already going on
+    const view = new TrafficView(world, sim), cameras = new Cameras(camera, canvas, world.stage, view);
+    const $ = <T extends HTMLElement>(id: string) => document.querySelector<T>(id)!;
+    let rate = 1, paused = false, waiting = false, names = true, time: TimeName = asked && asked in TIMES ? asked : 'day', fading = 0;
+
+    // --- the old picture fades out over the new one
+    const old = $<HTMLCanvasElement>('#old'), paper = old.getContext('2d')!;
+    const dissolve = (seconds: number) => {
+      old.width = Math.max(1, canvas.width >> 1); old.height = Math.max(1, canvas.height >> 1);
+      pipe.live(camera); paper.drawImage(canvas, 0, 0, old.width, old.height);
+      old.style.transition = 'none'; old.style.opacity = '1'; fading = seconds;
+    };
+    let cuts = 0;
+    cameras.onCut = (soft) => { if (soft && cuts++) dissolve(0.45); pipe.cut(); };
+
+    const light = async (name: TimeName) => {
+      if (name === time && world.damp >= 0) return;
+      time = name;
+      await world.ready(name);
+      if (time !== name) return; // the viewer has chosen another one meanwhile
+      dissolve(1.1); setLight(name); pipe.cut();
+    };
+
+    // --- on a warm or busy PC the picture is drawn a little smaller and stretched, so that motion stays smooth
+    let scale = 1, slow = 0, frames = 0;
+    const fit = () => resize(Math.round(innerWidth * scale), Math.round(innerHeight * scale));
+    const adapt = (seconds: number) => {
+      slow += seconds;
+      if (++frames < 45) return;
+      const mean = slow / frames;
+      slow = frames = 0;
+      const next = mean > 1 / 31 ? Math.max(0.75, scale - 0.07) : mean < 1 / 38 ? Math.min(1, scale + 0.05) : scale;
+      if (Math.abs(next - scale) > 0.01) { scale = next; fit(); }
+    };
+    addEventListener('resize', () => { fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); });
+    fit();
+    setLight(time); pipe.cut();
+
+    // --- controls
+    const nextLanding = () => {
+      const p = sim.planes.filter((k) => k.phase === 'approach' && k.eta > 40).sort((m, n) => n.eta - m.eta)[0];
+      if (p) { waiting = false; cameras.pilot(p); }
+      return p;
+    };
+    const does: BarActions = {
+      mode: (m) => { waiting = false; cameras.set(m); }, step: (w) => { waiting = false; cameras.step(w); }, time: (t) => { void light(t); },
+      wind: (d) => sim.setWind(d), names: () => { names = !names; },
+      rate: (r) => { if (r === 0) paused = !paused; else { rate = r; paused = false; } },
+      arrival: () => sim.requestArrival(), departure: () => sim.requestDeparture(), hangar: () => sim.requestHangar(), wide: () => sim.requestWide(),
+    };
+    const bar = new Bar($('#bar'), does), tags = new Tags($('#tags'), world.planes.length, (p) => cameras.set('follow', p));
+    $('#bar').hidden = false;
+    const landing = () => { const p = cameras.kind === 'pilot' ? cameras.plane : null; return p?.phase === 'approach' ? p : null; };
+    const ORDER = Object.keys(TIMES) as TimeName[], MODES: Mode[] = ['auto', 'sketch', 'air', 'tower', 'runway', 'gate', 'follow', 'pilot', 'wing'];
+    const KEYS: Record<string, () => void> = {
+      l: () => { if (!nextLanding()) { waiting = true; sim.requestArrival(); } }, f: () => { const l = cameras.worth(), i = l.indexOf(cameras.plane!); if (l.length) cameras.follow(l[(i + 1) % l.length]!); }, p: () => does.mode(cameras.mode === 'pilot' ? 'follow' : 'pilot'),
+      w: () => does.wind(-(sim.turningTo ?? sim.dir) as Dir), a: does.arrival, d: does.departure, h: does.hangar, b: does.wide, n: does.names, s: () => does.time(ORDER[(ORDER.indexOf(time) + 1) % ORDER.length]!),
+      t: () => does.rate(rate === 1 ? 2 : rate === 2 ? 4 : 1), ' ': () => does.rate(0), arrowleft: () => does.step(-1), arrowright: () => does.step(1), c: () => { hidden = !hidden; stir(); },
+    };
+    addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const key = e.key.toLowerCase(), m = MODES[Number(e.key) - 1], q = landing();
+      if ((key === 'arrowup' || key === 'arrowdown') && q) { q.nudge = key === 'arrowup' ? 1 : -1; e.preventDefault(); return; }
+      const run = m ? () => does.mode(m) : KEYS[key];
+      if (!run || (key === ' ' && document.activeElement instanceof HTMLButtonElement && document.activeElement !== document.body)) return;
+      e.preventDefault(); waiting = false; run(); told = 0;
+    });
+    const letGo = () => { for (const p of sim.planes) p.nudge = 0; };
+    addEventListener('keyup', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') letGo(); });
+    addEventListener('blur', letGo);
+    // a click on an aircraft follows it; a drag turns the camera
+    let from: [number, number] | null = null;
+    canvas.addEventListener('pointerdown', (e) => { from = [e.clientX, e.clientY]; });
+    canvas.addEventListener('pointerup', (e) => { if (from && e.button === 0 && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 5) { const p = planeAt(e.clientX, e.clientY, sim.planes, camera, (k) => view.where(k), innerWidth, innerHeight); if (p && p !== cameras.plane) cameras.set('follow', p); } from = null; });
+    // the bar leaves the picture when the mouse rests
+    let stirred = performance.now(), hidden = false, told = 0;
+    const stir = () => { stirred = performance.now(); };
+    for (const n of ['pointermove', 'pointerdown', 'wheel', 'touchstart']) addEventListener(n, stir, { passive: true });
+    $('#bar').addEventListener('focusin', stir);
+    $('#bar').addEventListener('click', () => { told = 0; }); // show the new state at once
+
+    // --- the texts
+    const cardBox = $('#card'), title = cardBox.querySelector('h1')!, what = cardBox.querySelector('.what')!, [speed, height] = cardBox.querySelectorAll('.numbers span'), papi = $('#papi'), lamps = papi.querySelectorAll('i'), word = papi.querySelector('span')!, newsBox = $('#news');
+    const put = (el: Element, t: string) => { if (el.textContent !== t) el.textContent = t; };
+    const tell = () => {
+      const p = cameras.kind === 'sketch' || cameras.kind === 'air' || cameras.kind === 'fixed' ? null : cameras.plane, there = p && p.phase !== 'gone';
+      cardBox.hidden = !there;
+      if (there) {
+        const c = card(sim, p); cardBox.style.setProperty('--airline', BRAND[c.airline]);
+        const head = `${c.name} ${c.flight.slice(2)}`; if (title.dataset.t !== head + c.type) { title.dataset.t = head + c.type; title.textContent = head; const s = document.createElement('span'); s.textContent = `  ${c.type}`; title.append(s); }
+        put(what, c.text); put(speed!, c.speed); put(height!, c.height);
+      }
+      const lines = news(sim);
+      if (waiting) lines.unshift('Waiting for the next landing');
+      if (paused) lines.unshift('Paused');
+      if (landing() && landing()!.eta > 20) lines.push('Hold ↑ or ↓ to fly higher or lower, and watch the lights change');
+      put(newsBox, lines.join('. '));
+      const chosen = cameras.plane && cameras.plane.phase !== 'gone' ? `${cameras.plane.flight}  ${cameras.plane.spec.name.replace(/^(Airbus|Boeing) /, '')}` : 'None';
+      bar.show({ mode: cameras.mode, time, dir: sim.dir, turning: sim.turningTo !== null, rate, paused, names, wantHangar: sim.wantHangar, wantWide: sim.wantWide, wideHere: sim.planes.some((k) => k.spec.wide && k.phase !== 'gone') }, chosen);
+      document.body.classList.toggle('idle', hidden || (performance.now() - stirred > 4200 && !bar.busy));
+    };
+
+    if (wanted && MODES.includes(wanted)) cameras.set(wanted, null, false); else cameras.set('auto', null, false);
+    let last = performance.now();
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (!q.has('fixed')) adapt(dt);
+      view.rate = paused ? 0 : rate; cameras.director.rate = rate;
+      view.update(dt);
+      world.update(dt * view.rate);
+      world.setLineWeight(cameras.kind === 'sketch' ? 2.6 : cameras.kind === 'air' ? 1.4 : 1.1, cameras.kind === 'sketch');
+      if (waiting) nextLanding();
+      cameras.update(dt);
+      if (now - told > 200) { told = now; tell(); }
+      // the same lamps the pilot sees, as the left-hand row shows them: the outer units turn white first
+      const whites = landing()?.whites ?? null;
+      papi.hidden = whites === null;
+      if (whites !== null) { lamps.forEach((l, i) => l.classList.toggle('white', i < whites)); put(word, PAPI_WORDS[whites]!); }
+      tags.update(names && (cameras.kind === 'sketch' || cameras.kind === 'air' || cameras.kind === 'tower'), sim.planes, camera, (p) => view.where(p), innerWidth, innerHeight);
+      renderer.info.reset();
+      pipe.live(camera);
+      if (fading) { old.style.transition = `opacity ${fading}s ease-out`; old.style.opacity = '0'; fading = 0; }
+    };
+    raf = requestAnimationFrame(loop);
+    // the other skies follow once the picture runs, one after the other
+    setTimeout(async () => { for (const t of ORDER) await world.ready(t).catch(() => {}); }, 2500);
+    Object.assign(api, { live: { sim, view, cameras, light, get time() { return time; } } });
+  }
 }
 
 start().catch((e: unknown) => { label.textContent = `Could not start: ${e instanceof Error ? e.message : String(e)}`; console.error(e); });

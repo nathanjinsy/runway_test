@@ -12,6 +12,7 @@ export const SKIES = {
   day: 'kloofendal_48d_partly_cloudy_puresky',
   sunset: 'belfast_sunset_puresky',
   dusk: 'qwantani_dusk_2_puresky',
+  night: 'qwantani_moonrise_puresky',
 };
 export const MATERIALS = [
   'aerial_asphalt_01', 'asphalt_04', 'clean_asphalt', 'granular_concrete', 'concrete_floor_02',

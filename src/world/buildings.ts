@@ -1,200 +1,196 @@
 import * as THREE from 'three';
 import { atmospheric } from './atmosphere';
 import { block, merge, mergeStatic, range, rod, surface, type V3 } from '../aircraft/shape';
-import { BUILDINGS, STANDS, TOWER, type Building } from '../sim/layout';
+import { BUILDINGS, TOWER, type Building } from '../sim/layout';
+import { cladding, indoor, noiseMap, roomGlass, solid } from './facades';
+import { Shape, bar, box, glowAt } from './parts';
+import { Signs } from './signs';
+import { landside, mesh, terminal } from './terminal';
 
-export interface Buildings { group: THREE.Group; uniforms: Record<string, THREE.IUniform> }
+export interface Buildings { group: THREE.Group; signs: Signs; /** Coloured solids that stay where they are; more may be added until `finish`. */ solids: Shape; finish(): void; setIndoor(k: number): void }
 
 const std = (color: THREE.ColorRepresentation, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) =>
   atmospheric(new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }), undefined, 'plain');
+const PAINT = { rough: 0.45, metal: 0.1 }, METAL = { rough: 0.42, metal: 0.6 }, MATT = { rough: 0.85 }, PANE = { rough: 0.05 };
+const WHITE = '#e9e9e6', DARK = '#26292d', STEEL = '#a9aeb2', WARM = '#ffdda8';
+const SOUTH = Math.PI / 2;
 
-/** Glass that shows furnished, lit rooms behind it without modelling them. Local +Z faces outwards. */
-function roomGlass(u: Record<string, THREE.IUniform>, room: [number, number, number], tint: string): THREE.MeshStandardMaterial {
-  return atmospheric(new THREE.MeshStandardMaterial({ color: tint, roughness: 0.045, metalness: 0 }), (s) => {
-    Object.assign(s.uniforms, u, { uRoom: { value: new THREE.Vector3(...room) } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL; varying vec3 vRay; varying vec3 vLN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vLN = normal; vRay = position - (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform vec3 uRoom; uniform float uIndoor; varying vec3 vL; varying vec3 vRay; varying vec3 vLN;
-float hsh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
-      .replace('#include <emissivemap_fragment>', `
-{
-  vec3 n = normalize(vLN), up = vec3(0.0, 1.0, 0.0), side = normalize(cross(up, n));
-  vec3 rd = normalize(vRay); vec3 r = vec3(dot(rd, side), rd.y, dot(rd, -n)); r.z = max(r.z, 0.02);
-  vec2 p = vec2(dot(vL, side), vL.y);
-  vec2 cell = floor(p / uRoom.xy); vec2 f = p - cell * uRoom.xy;
-  float seed = hsh(vec3(cell, 3.0));
-  // distance to the walls, ceiling or floor, and back of the room
-  float tx = (r.x > 0.0 ? uRoom.x * 3.0 - f.x : f.x + uRoom.x * 2.0) / max(abs(r.x), 1e-3);
-  float ty = (r.y > 0.0 ? uRoom.y - f.y : f.y) / max(abs(r.y), 1e-3);
-  float tz = uRoom.z / r.z; float t = min(tx, min(ty, tz));
-  vec3 q = vec3(p + r.xy * t, r.z * t);
-  vec3 c = vec3(0.36, 0.32, 0.27);
-  if (t == ty) {
-    if (r.y > 0.0) { c = vec3(0.52, 0.50, 0.46); vec2 g = abs(fract(vec2(q.x / 4.5, q.z / 3.0)) - 0.5); c += vec3(6.0, 5.1, 3.9) * smoothstep(0.40, 0.42, max(1.0 - g.x * 2.4, 0.0) * 0.5 + 0.0) * smoothstep(0.43, 0.46, g.y); }
-    else { c = vec3(0.30, 0.27, 0.23) * (0.9 + 0.2 * step(0.5, fract(q.x * 0.2))); }
-  } else if (t == tz) { c = mix(vec3(0.42, 0.38, 0.32), vec3(0.20, 0.27, 0.33), step(0.62, hsh(vec3(floor(q.x / 4.0), cell.y, 1.0)))); c += step(0.82, hsh(vec3(floor(q.x / 3.0), cell.y, 9.0))) * step(0.45, fract(q.y / uRoom.y)) * step(fract(q.y / uRoom.y), 0.8) * vec3(0.5, 0.9, 1.3); }
-  // a layer of people and seats part of the way in
-  float tl = 3.2 / r.z; if (tl < t) { vec2 l = p + r.xy * tl; float h = l.y - cell.y * uRoom.y; float k = hsh(vec3(floor(l.x / 0.9), cell.y, 5.0)); float w = abs(fract(l.x / 0.9) - 0.5);
-    if (k > 0.72 && h < 1.55 + 0.25 * k && w < (h > 1.42 ? 0.10 : 0.21)) c = vec3(0.05 + 0.12 * fract(k * 91.0), 0.06, 0.07 + 0.1 * fract(k * 37.0)); else if (h < 0.85 && fract(l.x / 7.0) < 0.72) c *= 0.35; }
-  float depthDim = exp(-q.z * 0.045);
-  // floor slab and window frames
-  vec2 m = vec2(abs(fract(p.x / 3.0 + 0.5) - 0.5) * 3.0, min(f.y, uRoom.y - f.y));
-  vec2 fw = fwidth(p) ;
-  float bar = 1.0 - smoothstep(0.07, 0.07 + max(fw.x, 0.02), m.x); float bar2 = 1.0 - smoothstep(0.32, 0.32 + max(fw.y, 0.02), m.y);
-  float solid = max(bar * (1.0 - smoothstep(0.8, 2.5, fw.x)), bar2);
-  totalEmissiveRadiance += c * depthDim * uIndoor * (0.75 + 0.5 * seed) * (1.0 - solid);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.43, 0.44), solid); roughnessFactor = mix(roughnessFactor, 0.45, solid);
-}
-#include <emissivemap_fragment>`);
-  }, 'rooms');
-}
-
-/** Walls with vertical ribs or panel joints, drawn in the shader so they stay clean at any distance. */
-function cladding(color: string, rib: number, depth: number, roughness = 0.55, metalness = 0.15): THREE.MeshStandardMaterial {
-  return atmospheric(new THREE.MeshStandardMaterial({ color, roughness, metalness }), (s) => {
-    s.uniforms.uRib = { value: new THREE.Vector2(rib, depth) };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL; varying vec3 vLN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vLN = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uRib; varying vec3 vL; varying vec3 vLN;').replace('#include <map_fragment>', `
-  float along = abs(vLN.x) > 0.5 ? vL.z : vL.x;
-  float fr = fract(along / uRib.x); float fw = fwidth(along / uRib.x);
-  float ribK = (0.5 + 0.5 * cos(fr * 6.28318)) * (1.0 - smoothstep(0.25, 0.7, fw));
-  float row = fract(vL.y / 5.6); float rw = fwidth(vL.y / 5.6);
-  float seam = 1.0 - smoothstep(0.006, 0.006 + rw, min(row, 1.0 - row));
-  diffuseColor.rgb *= 1.0 - uRib.y * ribK; diffuseColor.rgb *= 1.0 - 0.35 * seam * (1.0 - smoothstep(0.05, 0.4, rw));
-  diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.0, 3.0, vL.y);`);
-  }, 'clad');
-}
-
-function mesh(g: THREE.BufferGeometry, m: THREE.Material): THREE.Mesh {
-  const o = new THREE.Mesh(g, m);
-  o.castShadow = o.receiveShadow = true;
-  return o;
-}
-
-function terminal(b: Building, glass: THREE.Material): THREE.Group {
-  const g = new THREE.Group();
-  const hw = b.w / 2, hd = b.d / 2;
-  const stone = cladding('#cfcac0', 6, 0.05, 0.7, 0), white = std('#e9e9e6', 0.42, 0.1), dark = std('#2a2d31', 0.5, 0.3), under = std('#cdbfa6', 0.6);
-  // ground floor: service rooms and roller doors
-  g.add(mesh(block(0, 3, -1, b.w, 6, b.d - 6), stone));
-  const doors: THREE.BufferGeometry[] = [];
-  for (let x = -hw + 14; x < hw - 10; x += 23) doors.push(block(x, 2.3, hd - 3.9, 7, 4.6, 0.3));
-  g.add(mesh(merge(doors), dark));
-  // two glazed floors
-  const glazing = merge([new THREE.PlaneGeometry(b.w - 2, 11.6).translate(0, 5.8, hd - 0.5), new THREE.PlaneGeometry(b.d - 6, 11.6).rotateY(Math.PI / 2).translate(hw - 1, 5.8, -2), new THREE.PlaneGeometry(b.d - 6, 11.6).rotateY(-Math.PI / 2).translate(-hw + 1, 5.8, -2)]);
-  const gm = mesh(glazing, glass); gm.position.y = 6.2; gm.castShadow = false; g.add(gm);
-  g.add(mesh(merge([block(0, 6.1, 0, b.w + 1, 0.5, b.d), block(0, 12, 0, b.w - 4, 11, b.d - 4)]), white));
-  // slanted columns
-  const cols: THREE.BufferGeometry[] = [];
-  for (let x = -hw + 8; x <= hw - 8; x += 23) cols.push(rod([x, 0, hd + 1.5], [x, 18.6, hd + 5.5], 0.42, 0.34, 10));
-  g.add(mesh(merge(cols), white));
-  // long wave roof
-  const roofY = (x: number, z: number) => 21.4 + 2.6 * Math.cos((x / b.w) * Math.PI * 2 * 5.45) * smooth01((z + hd) / b.d) - 0.0011 * (z - 14) ** 2;
-  const xs = range(-hw - 7, hw + 7, 170), zs = range(-hd - 4, hd + 13, 16);
-  const uv = (x: number, z: number): [number, number] => [x / 6, z / 6];
-  const roof = std('#dfe0df', 0.38, 0.35);
-  g.add(mesh(surface(xs, zs, (x, z): V3 => [x, roofY(x, z), z], uv, true), roof));
-  g.add(mesh(surface(xs, zs, (x, z): V3 => [x, roofY(x, z) - 0.9 - 0.7 * smooth01((hd + 13 - z) / 10), z], uv), under));
-  g.add(mesh(surface(xs, [0, 1], (x, k): V3 => [x, roofY(x, hd + 13) - k * 0.9, hd + 13], uv), white));
-  for (const s of [-1, 1]) g.add(mesh(surface(zs, [0, 1], (z, k): V3 => [s * (hw + 7), roofY(s * (hw + 7), z) - k * (0.9 + 0.7 * smooth01((hd + 13 - z) / 10)), z], uv, s < 0 ? false : true), white));
-  // rooftop skylights and plant
-  const plant: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 16; i++) { const x = -hw + 40 + i * 45; plant.push(block(x, roofY(x, -20) + 0.9, -20, 14, 2.4, 9)); }
-  g.add(mesh(merge(plant), std('#b9bbbc', 0.5, 0.3)));
+/** The cargo hall, shared by FedEx (left) and UPS (right). Aircraft side to the south, lorry docks to the north. */
+function cargo(b: Building, s: Shape, signs: Signs): THREE.Group {
+  const g = new THREE.Group(), hw = b.w / 2, hd = b.d / 2, front = b.z + hd, back = b.z - hd, X = (x: number) => b.x + x;
+  const walls = [cladding('#e7e8ea', 1.05, 0.2, 0.5, 0.3), cladding('#d9d6cf', 1.05, 0.2, 0.5, 0.3)], roof = cladding('#cfd2d3', 0.75, 0.08, 0.45, 0.35, 26);
+  for (const k of [0, 1]) g.add(mesh(block((k - 0.5) * hw, b.h / 2, 0, hw, b.h, b.d), walls[k]!));
+  g.add(mesh(block(0, b.h + 0.25, 0, b.w + 0.6, 0.5, b.d + 0.6), roof));
   g.position.set(b.x, 0, b.z);
-  return g;
-}
-const smooth01 = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
-
-/** Passenger bridge from the terminal to the aircraft's front left door. */
-function jetBridge(standX: number, stopZ: number, front: number, wall: THREE.Material, dark: THREE.Material, glass: THREE.Material): THREE.Group {
-  const g = new THREE.Group();
-  const door: V3 = [standX - 2.6, 4.35, stopZ + 0.4];
-  const rot: V3 = [standX - 21, 5.6, front + 12];
-  const tube = (a: V3, b: V3, w: number, h: number, mat: THREE.Material) => {
-    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = d.length();
-    const m = mesh(new THREE.BoxGeometry(w, h, l), mat);
-    m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize());
-    g.add(m);
-  };
-  const lerp = (k: number): V3 => [rot[0] + (door[0] - rot[0]) * k, rot[1] + (door[1] - rot[1]) * k, rot[2] + (door[2] - rot[2]) * k];
-  tube([rot[0], 6.1, front - 1], rot, 3.4, 3.1, wall);
-  tube(lerp(0.0), lerp(0.56), 3.5, 3.2, wall); tube(lerp(0.5), lerp(0.93), 3.0, 2.75, wall);
-  tube([lerp(0.08)[0], lerp(0.08)[1] + 0.25, lerp(0.08)[2]], [lerp(0.54)[0], lerp(0.54)[1] + 0.25, lerp(0.54)[2]], 3.56, 1.1, glass);
-  tube([lerp(0.58)[0], lerp(0.58)[1] + 0.25, lerp(0.58)[2]], [lerp(0.9)[0], lerp(0.9)[1] + 0.25, lerp(0.9)[2]], 3.06, 0.95, glass);
-  const r = mesh(new THREE.CylinderGeometry(2.6, 2.6, 3.7, 24), wall); r.position.set(...rot); g.add(r);
-  const cab = mesh(merge([new THREE.CylinderGeometry(2.05, 2.05, 2.95, 20), new THREE.BoxGeometry(1.7, 2.9, 3.0).translate(1.0, 0, 0)]), wall); cab.position.set(...lerp(0.95)); g.add(cab);
-  const hood = mesh(new THREE.BoxGeometry(0.8, 2.9, 2.9), dark); hood.position.set(door[0] + 0.15, door[1], door[2]); g.add(hood);
-  const p = lerp(0.72);
-  g.add(mesh(merge([rod([rot[0], 0, rot[2]], [rot[0], 4, rot[2]], 0.55, 0.55, 14), rod([p[0] - 1.6, 0.9, p[2]], [p[0] - 1.6, p[1] + 1, p[2]], 0.17), rod([p[0] + 1.6, 0.9, p[2]], [p[0] + 1.6, p[1] + 1, p[2]], 0.17), block(p[0], 1.0, p[2], 4.0, 0.5, 0.8)]), wall));
-  g.add(mesh(merge([-1.5, 1.5].map((s) => new THREE.CylinderGeometry(0.6, 0.6, 0.5, 18).rotateZ(Math.PI / 2).translate(p[0] + s, 0.6, p[2]))), dark));
-  return g;
-}
-
-function cargo(b: Building): THREE.Group {
-  const g = new THREE.Group();
-  const wall = cladding('#aeb6bb', 0.9, 0.22, 0.5, 0.35), trim = std('#e4823a', 0.5, 0.1), dark = std('#33373c', 0.55, 0.3), roof = std('#c9cccd', 0.5, 0.3);
-  g.add(mesh(block(0, b.h / 2, 0, b.w, b.h, b.d), wall));
-  g.add(mesh(block(0, b.h + 0.4, 0, b.w + 1.6, 0.8, b.d + 1.6), roof), mesh(block(0, b.h - 2.2, 0, b.w + 0.3, 1.7, b.d + 0.3), trim));
-  const d: THREE.BufferGeometry[] = [], frames: THREE.BufferGeometry[] = [];
-  for (let x = -b.w / 2 + 18; x < b.w / 2 - 10; x += 26) { d.push(block(x, 3.6, b.d / 2 + 0.08, 14, 7.2, 0.2)); frames.push(block(x, 7.5, b.d / 2 + 1.6, 16, 0.35, 3.2)); }
-  g.add(mesh(merge(d), dark), mesh(merge(frames), roof));
-  const v: THREE.BufferGeometry[] = [];
-  for (let x = -b.w / 2 + 30; x < b.w / 2; x += 48) for (const z of [-24, 14]) v.push(block(x, b.h + 1.6, z, 18, 1.6, 4));
-  g.add(mesh(merge(v), roof));
-  g.position.set(b.x, 0, b.z);
-  return g;
-}
-
-function hangar(b: Building, color: string): THREE.Group {
-  const g = new THREE.Group();
-  const hw = b.w / 2, hd = b.d / 2, wall = cladding(color, 1.1, 0.2, 0.5, 0.35), roof = std('#d3d6d8', 0.42, 0.4), dark = std('#1b1e22', 0.7), frame = std('#eceeef', 0.5);
-  const y = (x: number) => b.h * 0.58 + b.h * 0.42 * Math.cos((x / hw) * Math.PI * 0.5);
-  const xs = range(-hw, hw, 40);
-  g.add(mesh(surface(xs, [-hd, hd], (x, z): V3 => [x, y(x), z], (x, z) => [x, z], true), roof));
-  for (const s of [-1, 1]) {
-    g.add(mesh(surface(xs, [0, 1], (x, k): V3 => [x, y(x) * k, s * hd], (x, k) => [x, k], s < 0), wall));
-    g.add(mesh(surface([-hd, hd], [0, 1], (z, k): V3 => [s * hw, b.h * 0.58 * k, z], (x, k) => [x, k], s > 0), wall));
+  // coloured band, parapet and gutter
+  for (const [k, c1, c2] of [[0, '#4d148c', '#ff6200'], [1, '#351c15', '#ffb500']] as const) {
+    const cx = X((k - 0.5) * hw);
+    s.add(box(cx, b.h - 1.1, b.z, hw + 0.2, 2.2, b.d + 0.3, 0), c1, PAINT); s.add(box(cx, b.h - 2.4, b.z, hw + 0.22, 0.4, b.d + 0.32, 0), c2, PAINT);
+    for (const e of [-1, 1]) s.add(box(cx, b.h + 0.8, b.z + e * (hd + 0.1), hw + 0.4, 0.8, 0.5, 0.06), '#dfe0de', PAINT);
   }
-  // big sliding doors, partly open
-  const h = b.h * 0.66;
-  g.add(mesh(block(0, h / 2, hd + 0.15, b.w * 0.8, h, 0.3), dark));
-  for (const [x, w] of [[-b.w * 0.3, 0.2], [-b.w * 0.18, 0.2], [b.w * 0.3, 0.2]] as const) g.add(mesh(block(x, h / 2, hd + 0.55, b.w * w, h, 0.5), wall));
-  g.add(mesh(block(0, h + 0.6, hd + 0.6, b.w * 0.84, 1.2, 1.4), frame));
+  s.add(box(X(0), b.h / 2, b.z, 0.5, b.h + 1.2, b.d + 0.8, 0), '#d5d7d6', PAINT); for (const e of [-1, 1]) s.add(box(X(e * hw), b.h + 0.8, b.z, 0.5, 0.8, b.d + 0.6), '#dfe0de', PAINT);
+  // big doors to the apron, some open: racks with containers under lamps
+  let n = 0;
+  for (let x = -hw + 18; x < hw - 10; x += 26) {
+    const c = X(x), z = front, open = n++ % 3 !== 1;
+    s.add(box(c, 3.8, z + 0.04, 14, 7.6, 0.12, 0), open ? '#14120e' : '#b7bcbf', open ? { rough: 0.9 } : METAL);
+    if (open) {
+      s.add(box(c, 6.9, z + 0.12, 13.2, 0.25, 0.05, 0), WARM, { rough: 0.4, glow: 1.4 }); s.add(box(c, 0.6, z + 0.12, 13.6, 1.2, 0.05, 0), '#3b372f', MATT);
+      for (let k = 0; k < 4; k++) s.add(box(c - 4.8 + k * 3.2, 2.2, z + 0.14, 2.7, 2.5, 0.06, 0), k % 2 ? '#83888b' : '#6d7275', METAL); s.add(box(c, 7.9, z + 0.25, 14.4, 0.7, 0.4), '#9fa4a7', METAL);
+    } else for (let y = 0.4; y < 7.4; y += 0.45) s.add(box(c, y, z + 0.12, 13.8, 0.05, 0.05, 0), '#979ca0', METAL);
+    for (const e of [-7.3, 7.3]) { s.add(box(c + e, 3.9, z + 0.18, 0.5, 7.8, 0.5), '#e5e6e4', PAINT); s.add(box(c + e, 0.65, z + 1.4, 0.3, 1.3, 0.3), '#e0a81c', PAINT); }
+    s.add(box(c, 8.5, z + 2.0, 16, 0.3, 4), '#d5d7d6', PAINT); for (const e of [-7, 7]) s.add(bar([c + e, 10.6, z + 0.1], [c + e, 8.6, z + 3.7], 0.07, 6), STEEL, METAL);
+    signs.text(String(n).padStart(2, '0'), { back: '#f4f4f2', ink: '#1c1c1e', size: 0.75 }, [c - 9.6, 5.2, z + 0.12], 2.2, 1.5, SOUTH, 48);
+    s.add(box(c + 9.6, 6.4, z + 0.4, 0.8, 0.3, 0.5), WARM, { rough: 0.4, glow: 2.2 });
+  }
+  // the companies' names, on both long sides
+  for (const [e, h, z] of [[1, SOUTH, front], [-1, -SOUTH, back]] as const) {
+    const fx = X(-hw / 2 - 2), ux = X(hw / 2 - 2);
+    signs.text([['Fed', '#4d148c'], ['Ex', '#ff6200']], { back: '#f1f1f2', ink: '#4d148c', weight: 900, font: '"Arial Black", Arial, sans-serif', size: 0.74, spacing: -0.06, lit: 0.7 }, [fx, 11.6, z + e * 0.16], 17, 5, h, 160);
+    signs.picture('ups shield', 150, 170, (c, w, q) => {
+      c.fillStyle = '#d9d6cf'; c.fillRect(0, 0, w, q); c.translate(w / 2, q / 2); c.scale(41, 41);
+      const shield = () => { c.beginPath(); c.moveTo(-1.6, -1.55); c.bezierCurveTo(-0.7, -2.1, 0.7, -2.1, 1.6, -1.55); c.lineTo(1.6, 0.35); c.bezierCurveTo(1.55, 1.35, 0.7, 1.75, 0, 2.05); c.bezierCurveTo(-0.7, 1.75, -1.55, 1.35, -1.6, 0.35); c.closePath(); };
+      shield(); c.fillStyle = '#ffb500'; c.fill(); c.save(); c.scale(0.88, 0.88); shield(); c.fillStyle = '#351c15'; c.fill(); c.clip(); c.beginPath(); c.moveTo(-1.7, -0.75); c.bezierCurveTo(-0.6, -1.55, 0.9, -1.55, 1.7, -1.2); c.lineTo(1.7, -2.4); c.lineTo(-1.7, -2.4); c.fillStyle = '#ffb500'; c.fill(); c.restore();
+      c.scale(0.0195, 0.0195); c.font = '800 100px "Trebuchet MS", Arial, sans-serif'; c.textAlign = 'center'; c.fillStyle = '#ffb500'; c.fillText('ups', -3, 38);
+    }, [ux, 11.2, z + e * 0.16], 6.0, 6.8, h, 0.7);
+  }
+  // roof: skylights and smoke vents
+  for (let x = -hw + 16; x < hw - 8; x += 13) for (const z of [-34, -12, 12, 34]) s.add(box(X(x), b.h + 0.75, b.z + z, 2.4, 0.5, 9, 0.12), '#93aeb9', { rough: 0.15, glow: 0.3 });
+  for (let x = -hw + 40; x < hw; x += 78) { s.add(box(X(x), b.h + 1.7, b.z - 23, 8, 2.4, 4.6, 0.08), '#c3c8c9', PAINT); s.add(box(X(x) + 7, b.h + 1.1, b.z - 23, 5, 0.8, 1), STEEL, METAL); for (const k of [-2, 2]) s.add(new THREE.CylinderGeometry(1.1, 1.1, 0.3, 14).translate(X(x) + k, b.h + 3.0, b.z - 23), DARK, MATT); }
+  // lorry docks behind: rubber seals, bumpers and number boards
+  let m = 0;
+  for (let x = -hw + 14; x < hw - 6; x += 9.5) {
+    const c = X(x), z = back; m++;
+    s.add(box(c, 2.7, z - 0.1, 3.0, 3.1, 0.2, 0), m % 4 ? '#c9cdcf' : '#16140f', m % 4 ? METAL : MATT); s.add(box(c, 4.5, z - 0.35, 3.9, 0.7, 0.7), DARK, MATT); for (const e of [-1.75, 1.75]) s.add(box(c + e, 2.7, z - 0.35, 0.5, 3.2, 0.7), DARK, MATT);
+    s.add(box(c, 0.9, z - 0.3, 3.2, 0.5, 0.6), '#d8a21a', PAINT); s.add(box(c + 2.9, 5.3, z - 0.5, 0.6, 0.25, 0.8), WARM, { rough: 0.4, glow: 1.6 });
+  }
+  return g;
+}
+
+/** An open hangar: arched roof on steel trusses, sliding doors pushed aside, lamps, and workshop things along the walls. */
+function hangar(b: Building, color: string, s: Shape, signs: Signs): THREE.Group {
+  const g = new THREE.Group();
+  const hw = b.w / 2, hd = b.d / 2, wall = cladding(color, 1.1, 0.2, 0.5, 0.35), roof = cladding('#d6d9da', 0.8, 0.09, 0.42, 0.4, 14), frame = std('#eceeef', 0.5);
+  const inner = std('#8b8c8a', 0.85, 0, { emissive: '#ffe8c8', emissiveIntensity: 0.07 }), floor = std('#63635f', 0.32, 0, { emissive: '#ffe8c8', emissiveIntensity: 0.05 }), steel = std('#8a9096', 0.55, 0.4), lamp = std('#fff3dc', 0.5, 0, { emissive: '#ffe9c4', emissiveIntensity: 5 });
+  const yellow = std('#c99a16', 0.55), red = std('#a32a20', 0.5), blue = std('#2a4d7d', 0.5);
+  const y = (x: number) => b.h * 0.58 + b.h * 0.42 * Math.cos((x / hw) * Math.PI * 0.5);
+  const xs = range(-hw, hw, 40), open = b.w * 0.36, h = b.h * 0.715, uv = (p: number, q: number): [number, number] => [p, q];
+  g.add(mesh(surface(xs, [-hd, hd], (x, z): V3 => [x, y(x), z], uv, true), roof));
+  const under = mesh(surface(xs, [-hd + 0.3, hd - 0.3], (x, z): V3 => [x, y(x) - 0.35, z], uv), inner); under.castShadow = false; g.add(under);
+  // back and side walls, each with an inner face
+  g.add(mesh(surface(xs, [0, 1], (x, k): V3 => [x, y(x) * k, -hd], uv, true), wall), mesh(surface(xs, [0, 1], (x, k): V3 => [x, (y(x) - 0.3) * k, -hd + 0.4], uv), inner));
+  for (const e of [-1, 1]) {
+    g.add(mesh(surface([-hd, hd], [0, 1], (z, k): V3 => [e * hw, b.h * 0.58 * k, z], uv, e > 0), wall));
+    g.add(mesh(surface([-hd, hd], [0, 1], (z, k): V3 => [e * (hw - 0.4), b.h * 0.58 * k, z], uv, e < 0), inner));
+    // front wall beside the opening, and the doors pushed in front of it
+    const side = range(open, hw, 12);
+    g.add(mesh(surface(side, [0, 1], (x, k): V3 => [e * x, y(x) * k, hd], uv, e > 0), wall), mesh(surface(side, [0, 1], (x, k): V3 => [e * x, (y(x) - 0.3) * k, hd - 0.4], uv, e < 0), inner));
+    for (let i = 0; i < 3; i++) g.add(mesh(block(e * (open + (hw - open) * 0.55 + i * 0.9), h / 2, hd + 0.5 + i * 0.6, (hw - open) * 0.92, h, 0.4), wall));
+    g.add(mesh(block(e * open, h / 2, hd, 0.9, h, 1.2), frame));
+  }
+  // wall above the opening
+  const top = range(-open, open, 24);
+  g.add(mesh(surface(top, [0, 1], (x, k): V3 => [x, h + (y(x) - h) * k, hd], uv), wall), mesh(surface(top, [0, 1], (x, k): V3 => [x, h + (y(x) - 0.3 - h) * k, hd - 0.4], uv, true), inner));
+  g.add(mesh(block(0, h + 0.5, hd + 1.2, b.w * 0.98, 1.1, 2.6), frame));
+  // floor, trusses and rows of lamps
+  const slab = mesh(block(0, 0.02, 0.2, b.w - 0.8, 0.04, b.d - 0.2), floor); slab.castShadow = false; g.add(slab);
+  const truss: THREE.BufferGeometry[] = [], lamps: THREE.BufferGeometry[] = [];
+  for (let z = -hd + 8; z < hd - 4; z += 12) {
+    const low = (x: number) => y(x) - 2.6;
+    for (let i = 0; i < 24; i++) {
+      const x0 = -hw + 1 + ((b.w - 2) * i) / 24, x1 = -hw + 1 + ((b.w - 2) * (i + 1)) / 24, m = (x0 + x1) / 2;
+      truss.push(rod([x0, low(x0), z], [x1, low(x1), z], 0.14, 0.14, 5), rod([x0, low(x0), z], [m, y(m) - 0.4, z], 0.09, 0.09, 4), rod([m, y(m) - 0.4, z], [x1, low(x1), z], 0.09, 0.09, 4));
+    }
+    for (let x = -hw * 0.75; x <= hw * 0.76; x += hw * 0.3) lamps.push(block(x, low(x) - 0.3, z + 6, 3.2, 0.12, 0.7));
+  }
+  g.add(mesh(merge(truss), steel));
+  const light = mesh(merge(lamps), lamp); light.castShadow = false; g.add(light);
+  // yellow line for the nose wheel, work stands, cabinets and carts along the walls
+  const line = mesh(block(b.id === 'hangar2' ? 15 : 0, 0.05, 2, 0.5, 0.02, b.d - 8), yellow); line.castShadow = false; g.add(line);
+  const stands: THREE.BufferGeometry[] = [], cabinets: THREE.BufferGeometry[] = [], carts: THREE.BufferGeometry[] = [];
+  for (const e of [-1, 1]) for (const z of [-hd * 0.45, hd * 0.2]) {
+    const cx = e * (hw - 9);
+    for (const [px, pz] of [[-2.4, -1.6], [2.4, -1.6], [-2.4, 1.6], [2.4, 1.6]] as const) stands.push(rod([cx + px, 0, z + pz], [cx + px, 6.2, z + pz], 0.09, 0.09, 5));
+    for (const fy of [2.2, 4.4]) stands.push(block(cx, fy, z, 5.2, 0.16, 3.6));
+    for (let i = 0; i < 6; i++) stands.push(block(cx - 3 + i * 0.36, 0.35 + i * 0.35, z + 2.3, 0.4, 0.08, 1));
+  }
+  for (let x = -hw * 0.8; x < hw * 0.8; x += 7) cabinets.push(block(x, 1.05, -hd + 1.4, 4.4, 2.1, 1));
+  for (let i = 0; i < 5; i++) carts.push(block(-hw + 5.5, 0.6, -hd + 10 + i * 5, 1.3, 1.1, 2.2));
+  g.add(mesh(merge(stands), yellow), mesh(merge(cabinets), blue), mesh(merge(carts), red));
   g.position.set(b.x, 0, b.z);
   g.rotation.y = -b.angle;
-  return g;
-}
-
-function tower(glass: THREE.Material): THREE.Group {
-  const g = new THREE.Group();
-  const concrete = std('#d6d3cb', 0.75), white = std('#eceeee', 0.45, 0.1), dark = std('#2d3136', 0.5, 0.4);
-  const lathe = (pts: [number, number][]) => new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), 40);
-  g.add(mesh(lathe([[6.2, 0], [4.6, 8], [3.9, 30], [4.0, 50], [5.4, 56], [8.8, 60], [9.2, 61.5], [9.2, 63]]), concrete));
-  const cab = mesh(new THREE.CylinderGeometry(9.6, 8.0, 5.4, 16, 1, true), glass); cab.position.y = 65.8; g.add(cab);
-  g.add(mesh(merge([new THREE.CylinderGeometry(7.2, 7.2, 5.2, 24).translate(0, 65.6, 0)]), dark));
-  g.add(mesh(lathe([[0, 71.4], [6, 71], [10.8, 69.8], [11, 69.2], [10.4, 68.5], [0, 68.5]]), white));
-  g.add(mesh(merge([rod([0, 71, 0], [0, 83, 0], 0.16), rod([2, 71, 1], [2, 78, 1], 0.08), rod([-2, 71, -1], [-2, 77, -1], 0.08), block(0, 73.4, 0, 4.5, 0.9, 0.4), new THREE.CylinderGeometry(9.9, 9.9, 0.25, 32).translate(0, 62.9, 0)]), dark));
-  g.add(mesh(block(0, 4, -14, 46, 8, 22), white));
-  g.position.set(TOWER[0], 0, TOWER[1]);
-  return g;
-}
-
-export function createBuildings(): Buildings {
-  const group = new THREE.Group();
-  const uniforms: Record<string, THREE.IUniform> = { uIndoor: { value: 0.2 } };
-  const glass = roomGlass(uniforms, [9, 5.8, 16], '#0e1417');
-  const cabGlass = std('#0c1518', 0.04, 0, {}), bridgeGlass = std('#141b20', 0.06);
-  const wall = std('#dcdedd', 0.5, 0.15), dark = std('#202327', 0.7);
-  for (const b of BUILDINGS) {
-    if (b.id === 'terminal') {
-      group.add(terminal(b, glass));
-      for (const s of STANDS) if (s.kind === 'passenger') group.add(jetBridge(s.x, s.stopZ, b.z + b.d / 2, wall, dark, bridgeGlass));
-    } else if (b.id === 'cargo') group.add(cargo(b));
-    else group.add(hangar(b, b.id === 'hangar1' ? '#c4ccd1' : '#6e737b'));
+  // outside: workshops along both sides, roof vents, lamps over the door and the number
+  const own = new Shape(), side = 9;
+  for (const e of [-1, 1]) {
+    own.add(box(e * (hw + side / 2), 3.6, -2, side, 7.2, b.d - 14, 0.08), '#dcdeda', PAINT); own.add(box(e * (hw + side / 2), 7.35, -2, side + 0.7, 0.35, b.d - 13.2, 0.06), '#8f979c', PAINT);
+    for (let z = -hd + 10; z < hd - 14; z += 5.2) { own.add(box(e * (hw + side + 0.02), 2.0, z, 0.06, 1.5, 3.2, 0), '#141d23', { rough: 0.05, glow: 0 }); own.add(box(e * (hw + side + 0.02), 5.4, z, 0.06, 1.5, 3.2, 0), '#141d23', PANE); own.add(box(e * (hw + side + 0.05), 6.35, z, 0.1, 0.12, 3.4, 0), '#f1f1ee', PAINT); }
+    own.add(box(e * (hw + side / 2), 1.2, hd - 8.9, 2.2, 2.4, 0.1, 0), '#3a5a78', PAINT);
+    for (const k of [0.3, 0.62, 0.92]) own.add(box(e * open * k, h + 1.6, hd + 2.5, 1.6, 0.5, 0.7), WARM, { rough: 0.4, glow: 3 });
   }
-  group.add(tower(cabGlass));
-  return { group: mergeStatic(group), uniforms };
+  for (let z = -hd + 10; z < hd - 6; z += 14) { own.add(new THREE.CylinderGeometry(0.9, 0.9, 1.1, 14).translate(0, y(0) + 0.5, z), STEEL, METAL); own.add(new THREE.ConeGeometry(1.4, 0.7, 14).translate(0, y(0) + 1.4, z), '#c6cacc', METAL); }
+  const m = new THREE.Matrix4().makeRotationY(-b.angle).setPosition(b.x, 0, b.z);
+  s.put(own, m);
+  const p = new THREE.Vector3(0, h + 3.6, hd + 0.35).applyMatrix4(m), text = b.id === 'hangar1' ? 'HANGAR 1' : 'HANGAR 2';
+  signs.text(text, { back: '#1f3550', ink: '#ffffff', size: 0.62, lit: 0.9, spacing: 0.05 }, [p.x, p.y, p.z], 20, 3.4, SOUTH + b.angle, 96);
+  return g;
+}
+
+/** The control tower: tapering shaft with a stair window, glazed cab with leaning panes, aerials and a small radar. */
+function tower(s: Shape, signs: Signs): THREE.Group {
+  const g = new THREE.Group(), [tx, tz] = TOWER;
+  const lathe = (pts: [number, number][], seg = 40) => new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg).translate(tx, 0, tz), ring = (r: number, h: number, y: number, seg = 32) => new THREE.CylinderGeometry(r, r, h, seg).translate(tx, y, tz);
+  s.add(lathe([[6.4, 0], [4.9, 8], [4.1, 30], [4.2, 48], [5.6, 54], [8.6, 58.5], [9.3, 60], [9.3, 62.6], [0, 62.6]]), '#d9d6ce', { rough: 0.75 });
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; s.add(bar([tx + Math.cos(a) * 6.5, 0, tz + Math.sin(a) * 6.5], [tx + Math.cos(a) * 4.2, 30, tz + Math.sin(a) * 4.2], 0.28, 5, 0.2), '#c9c6be', { rough: 0.75 }); s.add(bar([tx + Math.cos(a) * 4.2, 30, tz + Math.sin(a) * 4.2], [tx + Math.cos(a) * 4.28, 48, tz + Math.sin(a) * 4.28], 0.2, 5), '#c9c6be', { rough: 0.75 }); }
+  // floors below the cab, with a band of windows and a balcony
+  s.add(ring(9.36, 1.15, 61.2), '#141d22', PANE); for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; s.add(new THREE.BoxGeometry(0.16, 1.2, 0.2).translate(9.36, 0, 0).rotateY(a).translate(tx, 61.2, tz), WHITE, PAINT); }
+  s.add(ring(10.9, 0.3, 62.75, 40), '#cfd1cf', PAINT);
+  for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; s.add(bar([tx + Math.cos(a) * 10.7, 62.9, tz + Math.sin(a) * 10.7], [tx + Math.cos(a) * 10.7, 64, tz + Math.sin(a) * 10.7], 0.035, 4), STEEL, METAL); }
+  for (const y of [63.45, 64]) s.add(new THREE.TorusGeometry(10.7, 0.04, 5, 48).rotateX(Math.PI / 2).translate(tx, y, tz), STEEL, METAL);
+  s.add(ring(8.0, 1.3, 63.5), WHITE, PAINT);
+  // the cab: twelve panes that lean outwards, so that screens do not mirror in them
+  const cab = new THREE.CylinderGeometry(9.7, 8.0, 4.6, 12, 1, true).toNonIndexed(); cab.computeVertexNormals(); cab.setIndex([...Array(cab.attributes.position!.count).keys()]);
+  const cm = mesh(cab, std('#0b1418', 0.04), false); cm.position.set(tx, 66.4, tz); g.add(cm);
+  s.add(ring(6.6, 0.1, 64.4), '#2a2a2c', MATT); s.add(new THREE.CylinderGeometry(6.4, 6.4, 1.1, 24, 1, true).translate(tx, 64.8, tz), '#3b3f44', MATT);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 + Math.PI / 12, c = Math.cos(a - Math.PI / 12), q = Math.sin(a - Math.PI / 12); s.add(bar([tx + c * 8.05, 64.1, tz + q * 8.05], [tx + c * 9.75, 68.7, tz + q * 9.75], 0.13, 6), WHITE, PAINT); s.add(new THREE.BoxGeometry(0.1, 0.7, 1.2).translate(6.2, 0, 0).rotateY(-a).translate(tx, 65.7, tz), '#7fc7e8', { rough: 0.3, glow: 1.2 }); }
+  s.add(lathe([[0, 71.6], [6, 71.2], [10.9, 69.9], [11.2, 69.3], [10.6, 68.6], [0, 68.6]]), '#e4e6e4', PAINT);
+  s.add(ring(3.2, 1.6, 72.2, 24), '#cdd0d0', PAINT); s.add(new THREE.SphereGeometry(2.3, 24, 14).translate(tx, 75.0, tz), '#f0f0ed', { rough: 0.35 });
+  for (const [x, z, h] of [[5.5, 2, 9], [-5, 3, 7], [3, -6, 8], [-4, -5, 11], [7, -2, 5]] as const) { s.add(bar([tx + x, 70.6, tz + z], [tx + x, 71 + h, tz + z], 0.09, 6, 0.04), '#e8e8e6', PAINT); s.add(box(tx + x, 71 + h * 0.6, tz + z, 0.9, 0.06, 0.06, 0), STEEL, METAL); }
+  s.add(box(tx, 77.6, tz, 0.3, 0.5, 0.3, 0.05), '#ff2414', { rough: 0.3, glow: 4 });
+  // offices at the foot
+  s.add(box(tx, 4.5, tz - 19, 52, 9, 24, 0.12), '#dedcd4', PAINT); s.add(box(tx, 9.3, tz - 19, 53, 0.7, 25, 0.1), '#8f979c', PAINT);
+  const offices = new THREE.Group(); // two rows of lit windows on every side
+  offices.add(mesh(merge([new THREE.PlaneGeometry(50, 6).translate(0, 3, 12.08), new THREE.PlaneGeometry(50, 6).rotateY(Math.PI).translate(0, 3, -12.08), new THREE.PlaneGeometry(22, 6).rotateY(Math.PI / 2).translate(26.08, 3, 0), new THREE.PlaneGeometry(22, 6).rotateY(-Math.PI / 2).translate(-26.08, 3, 0)]), roomGlass([5, 3, 7], '#101a1e', 0), false));
+  offices.position.set(tx, 1.6, tz - 19); g.add(offices);
+  for (const x of [-16, 2, 17]) s.add(box(tx + x, 10.6, tz - 20, 6, 2, 4, 0.08), '#bfc4c5', PAINT);
+  void signs;
+  return g;
+}
+
+export function createBuildings(noise: THREE.Texture): Buildings {
+  noiseMap.value = noise;
+  const group = new THREE.Group(), solids = new Shape(), signs = new Signs();
+  for (const b of BUILDINGS) {
+    const own = new Shape();
+    const part = b.id === 'terminal' ? terminal(b, own, signs) : b.id === 'cargo' ? cargo(b, own, signs) : hangar(b, b.id === 'hangar1' ? '#c9d0d4' : '#7d848c', own, signs);
+    part.updateMatrixWorld(true);
+    group.add(keep(part), mesh(own.build(), solid()));
+    if (b.id === 'terminal') { const road = new Shape(), l = landside(b, road, signs); group.add(keep(l), mesh(road.build(), solid())); }
+  }
+  const own = new Shape(), t = tower(own, signs);
+  group.add(keep(t), mesh(own.build(), solid()));
+  return {
+    group, signs, solids,
+    finish() { if (!solids.empty) group.add(mesh(solids.build(), solid())); group.add(signs.build(glowAt)); },
+    setIndoor(k) { indoor.value = k; },
+  };
+}
+/** Joins the pieces of one building, but leaves alone what looks up its own position to know where its rooms are. */
+function keep(g: THREE.Group): THREE.Group {
+  const rooms: THREE.Mesh[] = [];
+  g.updateMatrixWorld(true);
+  g.traverse((o) => { if (o instanceof THREE.Mesh && /rooms|clad/.test((o.material as THREE.Material).customProgramCacheKey())) rooms.push(o); });
+  const out = new THREE.Group();
+  for (const r of rooms) { const m = r.clone(); r.matrixWorld.decompose(m.position, m.quaternion, m.scale); r.removeFromParent(); out.add(m); }
+  for (const c of mergeStatic(g).children.slice()) out.add(c);
+  return out;
 }

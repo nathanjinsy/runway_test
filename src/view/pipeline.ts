@@ -6,12 +6,18 @@ export interface Stage {
   scene: THREE.Scene;
   atmosphere: Atmosphere;
   ground: { mesh: THREE.Mesh; uniforms: Record<string, THREE.IUniform> };
+  /** Things that never move. Live, their shadows come from a picture drawn beforehand; on film they take part in the soft shadows. */
+  still: THREE.Mesh[];
   /** Hidden while the wet-ground reflection is drawn. */
   notReflected: THREE.Object3D[];
+  /** Small things that are mirrored only by really wet ground. */
+  small: THREE.Object3D[];
   /** Everything whose sprite or line size depends on the picture height. */
   pixelScaled: Record<string, THREE.IUniform>[];
   /** Area that needs sharp shadows. */
   focus: { center: THREE.Vector3; radius: number; height: number };
+  /** Chooses how detailed each aircraft is drawn. `pixel` is the size of a pixel one metre away. */
+  chooseDetail(cam: THREE.PerspectiveCamera, pixel: number, film: boolean): void;
 }
 
 export interface FilmOptions {
@@ -32,6 +38,7 @@ export class Pipeline {
   bloom = 0.08;
   exposure = 1;
   msaa = 4;
+  compact = true;
   private main!: THREE.WebGLRenderTarget;
   private single: THREE.WebGLRenderTarget | null = null;
   private sum: THREE.WebGLRenderTarget | null = null;
@@ -49,8 +56,8 @@ export class Pipeline {
     uniform sampler2D t; uniform vec2 px; varying vec2 vU;
     void main() { vec3 c = texture2D(t, vU).rgb * 4.0; for (int i = -1; i <= 1; i += 2) { c += 2.0 * texture2D(t, vU + vec2(float(i), 0.0) * px).rgb + 2.0 * texture2D(t, vU + vec2(0.0, float(i)) * px).rgb; for (int j = -1; j <= 1; j += 2) c += texture2D(t, vU + vec2(float(i), float(j)) * px).rgb; } gl_FragColor = vec4(c / 16.0 * 0.85, 1.0); }`, THREE.AdditiveBlending);
   private add = this.pass({ t: { value: null }, w: { value: 1 } }, 'uniform sampler2D t; uniform float w; varying vec2 vU; void main() { vec3 c = texture2D(t, vU).rgb; c = c / max(1.0, max(c.r, max(c.g, c.b)) / 220.0); gl_FragColor = vec4(c * w, w); }', THREE.AdditiveBlending);
-  private out = this.pass({ t: { value: null }, b: { value: null }, uBloom: { value: 0 }, uExp: { value: 1 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.012 }, uLook: { value: new THREE.Vector3(1.46, 1.36, 0.14) }, uPx: { value: new THREE.Vector2() } }, /* glsl */ `
-    uniform sampler2D t, b; uniform float uBloom, uExp, uSeed, uAspect, uGrain; uniform vec3 uLook; uniform vec2 uPx; varying vec2 vU;
+  private out = this.pass({ t: { value: null }, b: { value: null }, eye: { value: null }, uBloom: { value: 0 }, uExp: { value: 1 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.012 }, uLook: { value: new THREE.Vector3(1.46, 1.36, 0.14) }, uPx: { value: new THREE.Vector2() } }, /* glsl */ `
+    uniform sampler2D t, b, eye; uniform float uBloom, uExp, uSeed, uAspect, uGrain; uniform vec3 uLook; uniform vec2 uPx; varying vec2 vU;
     // AgX, the film-like curve three.js also ships, with a little more contrast and colour
     vec3 curve(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
     vec3 agx(vec3 c) {
@@ -64,12 +71,48 @@ export class Pipeline {
     void main() {
       vec3 c = texture2D(t, vU).rgb; c = mix(c, texture2D(b, vU).rgb, uBloom);
       vec2 v = (vU - 0.5) * vec2(min(uAspect, 1.8) / 1.8 * 1.05, 1.0); c *= 1.0 - uLook.z * smoothstep(0.12, 0.62, dot(v, v));
-      c = agx(c * uExp); 
+      c = agx(c * uExp * exp2(texture2D(eye, vec2(0.5)).r)); 
       c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
       c = mix(c, smoothstep(0.0, 0.97, c), 0.42); // a gentle S-curve: deeper shadows, cleaner whites
       float g = h(gl_FragCoord.xy + uSeed) + h(gl_FragCoord.yx + uSeed * 1.7) - 1.0;
       gl_FragColor = vec4(c + g * uGrain * (0.35 + c * (1.0 - c) * 2.6), 1.0); }`);
   private frame = 0;
+
+  // ---- the camera adapts to dark and bright by itself, like an eye
+  /** How far it may go in stops, and the average brightness it aims for. */
+  adapt: readonly [darker: number, brighter: number, aim: number] = [0, 0, 0.18];
+  /** For single pictures: correct at once instead of over a second or two. */
+  instant = false;
+  private jumped = true;
+  /** The picture jumps to another place: adapt at once. */
+  cut() { this.jumped = true; }
+  private clock = 0;
+  // one pixel keeps the present correction. Nothing is read back, because that would hold up the graphics chip
+  private eye = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+  private meter = this.pass({ t: { value: null }, before: { value: null }, uAdapt: { value: new THREE.Vector3() }, uBase: { value: 1 }, uSpeed: { value: new THREE.Vector2(1, 1) } }, /* glsl */ `
+    uniform sampler2D t, before; uniform vec3 uAdapt; uniform float uBase; uniform vec2 uSpeed;
+    void main() {
+      // the middle of the picture counts most; the sky at the top counts least
+      float sum = 0.0, all = 0.0;
+      for (int y = 0; y < 9; y++) for (int x = 0; x < 16; x++) {
+        vec2 q = vec2(float(x), float(y)), d = (q - vec2(7.5, 3.6)) / vec2(6.5, 3.4); float w = exp(-dot(d, d)); vec3 c = texture2D(t, (q + 0.5) / vec2(16.0, 9.0)).rgb;
+        sum += w * clamp(log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5)), -14.0, 8.0); all += w;
+      }
+      float mean = sum / all + log2(uBase), want = clamp(0.75 * (log2(uAdapt.z) - mean), uAdapt.x, uAdapt.y), now = texture2D(before, vec2(0.5)).r;
+      gl_FragColor = vec4(mix(now, want, want > now ? uSpeed.x : uSpeed.y), exp2(mean), 0.0, 1.0);
+    }`);
+  private measure(from: THREE.Texture) {
+    const now = performance.now(), dt = Math.min(0.2, (now - this.clock) / 1000), u = this.meter.uniforms, once = this.instant || this.jumped;
+    this.clock = now; this.jumped = false;
+    this.eye.reverse();
+    u.t!.value = from; u.before!.value = this.eye[1]!.texture; u.uAdapt!.value.set(...this.adapt); u.uBase!.value = this.exposure; u.uSpeed!.value.set(once ? 1 : 1 - Math.exp(-dt * 1.1), once ? 1 : 1 - Math.exp(-dt * 2.2));
+    this.draw(this.meter, this.eye[0]!);
+  }
+  /** For checks only: the correction in stops, and the average brightness before it. */
+  readings(): { stops: number; brightness: number } {
+    const p = new Uint16Array(4); this.renderer.readRenderTargetPixels(this.eye[0]!, 0, 0, 1, 1, p);
+    return { stops: THREE.DataUtils.fromHalfFloat(p[0]!), brightness: THREE.DataUtils.fromHalfFloat(p[1]!) };
+  }
 
   constructor(readonly renderer: THREE.WebGLRenderer, readonly stage: Stage) {
     this.quad.frustumCulled = false;
@@ -90,10 +133,12 @@ export class Pipeline {
     this.width = w; this.height = h;
     this.dispose();
     const opt = { type: THREE.HalfFloatType, generateMipmaps: false } as const;
-    this.main = new THREE.WebGLRenderTarget(w, h, { ...opt, samples: this.msaa });
+    // three numbers packed into 32 bits: half the memory traffic of full half-floats, and the film grain hides the difference
+    const packed = this.compact ? ({ type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, generateMipmaps: false } as const) : opt;
+    this.main = new THREE.WebGLRenderTarget(w, h, { ...packed, samples: this.msaa });
     this.refl = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), opt);
     let bw = Math.ceil(w / 4), bh = Math.ceil(h / 4);
-    for (let i = 0; i < 6 && bw > 4 && bh > 4; i++) { this.chain.push(new THREE.WebGLRenderTarget(bw, bh, { ...opt, depthBuffer: false })); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
+    for (let i = 0; i < 6 && bw > 4 && bh > 4; i++) { this.chain.push(new THREE.WebGLRenderTarget(bw, bh, { ...packed, depthBuffer: false })); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
   }
   private dispose() {
     for (const t of [this.main, this.refl, this.single, this.sum, ...this.chain]) t?.dispose();
@@ -113,7 +158,7 @@ export class Pipeline {
     m.lookAt(e[12]! - e[8]!, -(e[13]! - e[9]!), e[14]! - e[10]!);
     m.updateMatrixWorld(true);
     m.updateProjectionMatrix();
-    const hidden = this.stage.notReflected.filter((o) => o.visible);
+    const hidden = [...this.stage.notReflected, ...((g.uWet!.value as number) < 0.6 ? this.stage.small : [])].filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
     this.renderer.setRenderTarget(this.refl);
     this.renderer.setClearColor(0x000000, 0);
@@ -127,7 +172,7 @@ export class Pipeline {
     this.stage.ground.uniforms.uRes!.value.set(this.width, this.height);
     // shadows are drawn once and shared by the reflection and the main picture
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = this.stage.atmosphere.time.shadows || this.stage.atmosphere.skyProbe.visible || this.frame < 3;
     this.reflect(cam);
     this.renderer.setRenderTarget(target);
     this.renderer.setClearColor(0x000000, 1);
@@ -139,25 +184,28 @@ export class Pipeline {
     const d = this.down.uniforms, u = this.up.uniforms, c = this.chain;
     let src = source, w = this.width, h = this.height;
     c.forEach((t, i) => { d.t!.value = src; d.px!.value.set(1 / w, 1 / h); d.k!.value = i === 0 ? 1 : 0; this.draw(this.down, t); src = t.texture; w = t.width; h = t.height; });
+    this.measure(c[Math.min(3, c.length - 1)]!.texture);
     for (let i = c.length - 1; i > 0; i--) { u.t!.value = c[i]!.texture; u.px!.value.set(1 / c[i]!.width, 1 / c[i]!.height); this.draw(this.up, c[i - 1]!); }
     const o = this.out.uniforms;
     // the halo picture is a sum of several blurs, so divide by how many there are
-    o.t!.value = source; o.b!.value = c[0]!.texture; o.uBloom!.value = this.bloom / 3; o.uExp!.value = this.exposure; o.uSeed!.value = (this.frame * 7.13) % 97; o.uAspect!.value = this.width / this.height;
+    o.t!.value = source; o.b!.value = c[0]!.texture; o.uBloom!.value = this.bloom / 3; o.uExp!.value = this.exposure; o.eye!.value = this.eye[0]!.texture; o.uSeed!.value = (this.frame * 7.13) % 97; o.uAspect!.value = this.width / this.height;
     this.draw(this.out, target);
   }
 
-  private prepare(cam: THREE.PerspectiveCamera) {
+  private prepare(cam: THREE.PerspectiveCamera, film: boolean) {
     this.frame++;
     this.renderer.autoClear = false;
     cam.updateMatrixWorld(true);
     const s = (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / this.height;
     for (const u of this.stage.pixelScaled) u.uPxScale!.value = s;
+    this.stage.chooseDetail(cam, s, film);
   }
 
   live(cam: THREE.PerspectiveCamera) {
-    this.prepare(cam);
+    this.prepare(cam, false);
     const { atmosphere: a, focus: f } = this.stage;
     a.skyProbe.visible = false;
+    for (const m of this.stage.still) m.castShadow = false;
     shared.uSkySample.value = 0;
     this.shadow(a.sun, 2048);
     a.focusShadow(f.center, f.radius, f.height);
@@ -171,12 +219,13 @@ export class Pipeline {
 
   /** Averages many renders of one frame: soft shadows, sky shading, depth of field, motion blur and clean edges in one go. */
   async film(cam: THREE.PerspectiveCamera, o: FilmOptions): Promise<void> {
-    this.prepare(cam);
+    this.prepare(cam, true);
     const { atmosphere: a, focus: f } = this.stage;
     const opt = { type: THREE.HalfFloatType, generateMipmaps: false } as const;
     this.single ??= new THREE.WebGLRenderTarget(this.width, this.height, opt);
     this.sum ??= new THREE.WebGLRenderTarget(this.width, this.height, { type: THREE.FloatType, depthBuffer: false, generateMipmaps: false });
     a.skyProbe.visible = true;
+    for (const m of this.stage.still) m.castShadow = true;
     shared.uSkySample.value = 1;
     this.shadow(a.sun, 4096); this.shadow(a.skyProbe, 2048);
     this.renderer.setRenderTarget(this.sum);
@@ -192,6 +241,7 @@ export class Pipeline {
     for (let i = 0; i < n; i++) {
       const k = i + 1;
       o.shutter?.((i + 0.5) / n);
+      shared.uJitter.value = (i * 0.61803) % 1;
       // lens position
       const lr = Math.sqrt(halton(k, 5)) * o.aperture, la = halton(k, 7) * 2 * Math.PI;
       c.position.copy(cam.position).addScaledVector(right, Math.cos(la) * lr).addScaledVector(upv, Math.sin(la) * lr);
@@ -213,7 +263,7 @@ export class Pipeline {
       this.draw(this.add, this.sum);
       if (i % 8 === 7) await new Promise((ok) => setTimeout(ok, 0));
     }
-    a.skyProbe.visible = false;
+    a.skyProbe.visible = false; shared.uJitter.value = 0;
     this.finish(this.sum.texture, null);
   }
 }

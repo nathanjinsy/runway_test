@@ -6,13 +6,16 @@ We want a **stunning, close-to-real** 3D airport where planes arrive (land, taxi
 
 Decisions so far:
 - **Realism comes first.** Real-looking materials, light, sky and planes. The earlier pencil-stroke ground is dropped.
-- **Sketch layout, sketch-inspired colours**: green grass, grey runways, warm pale-yellow concrete taxiways, orange taxi lines.
+- **Sketch layout, real-life colours** (chosen after the step 1 pictures). The orange taxi lines and the pale taxiways stay.
 - **Runs on this PC only** (Intel UHD 620 graphics).
 - **Watch + controls**: traffic runs by itself; the viewer triggers flights, switches cameras, and changes speed, wind and time of day.
-- **Planes built in code**, now at much higher detail.
+- **Planes built in code**. The step 1 close-up was approved, so no model is bought.
+- **Real airlines and real aircraft only** (decided after the first step 3 pictures): American, United, Delta, FedEx and UPS, each with types it flies today.
+- **Planes use the hangars** (same feedback).
+- **American flies few large planes** (user, after step 3), so its Boeing 787-8 is a rare guest.
+- **The black and red dots are PAPI lights** (Nathan). They work like real ones, and landing planes follow them.
+- **The airport is made up** (user, after step 4), so the runway names stay as they are, "09L" in the international way.
 - **Pictures first**: nothing beyond the first pictures is built until they are approved.
-
-Already in the folder: project config files, empty source folders, installed packages. No demo code yet.
 
 ## How we get stunning visuals on this PC
 
@@ -63,15 +66,15 @@ Page turned so "cargo" and "passengers" read normally. Simplified map:
 | Yellow boxes, left of runway 1 and right of runway 2 | Pale run-up areas in the same places |
 | Yellow chevron, left of runway 3 | Chevron safety area |
 | Yellow lines beyond the runway ends | Approach lights at both ends |
-| 8 groups of black and red dots | Landing-guidance lights (white and red), at both ends of every runway |
+| 8 groups of black and red dots | PAPI lights (Precision Approach Path Indicator) at both ends of every runway. Each lamp turns from red to white at its own angle: 4 red = too low, 2 and 2 = right, 4 white = too high |
 | Orange lines with dots | Taxi centrelines and hold points; planes follow exactly these |
 | Yellow lines from the buildings | 5 passenger gates, 2 cargo stands |
 | Light green shapes | Grass islands between apron and taxiway A |
 | 2 boxes with orange circles | Turning circles, where a plane waits if its gate is not free |
-| Tilted square and dark square, left | Two aircraft hangars with dark paving to taxiway A |
-| (not drawn) | Control tower, beside the passenger terminal |
+| Tilted square and dark square, left | Two aircraft hangars with dark paving to taxiway A. Planes are towed in for maintenance and come out again |
+| (not drawn) | Control tower, beside the passenger terminal; radar tower behind the hangars; roads, check-in hall and car parks behind the terminal |
 
-Adjustments: the drawing is straightened. Runways are 2,600 m long and narrower than drawn. Planes are slightly larger than life, so they read well from above without looking wrong up close.
+Adjustments: the drawing is straightened. Runways are 2,600 m long and narrower than drawn. Planes are slightly larger than life, so they read well from above without looking wrong up close. The PAPI rows follow the international standard where it differs from the drawing (see "PAPI lights" below). The two turning circles are a little smaller than drawn, so that planes on both sides can pass.
 
 ## Traffic in both directions
 
@@ -79,8 +82,8 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 
 | | Left to right | Right to left |
 |---|---|---|
-| Runway 1, takeoffs | Enter at the far left | Enter from the far-right taxiway |
-| Runway 2, landings | Leave at the far right | Leave at the middle curved exit, then taxi B and the centre crossing |
+| Runway 1, takeoffs | Enter at the far left, or at one of the next two links | Enter from the far-right taxiway, or the link before it |
+| Runway 2, landings | Leave at the far right | Leave at the left curved exit, then taxi B and the second crossing |
 | Runway 3, landings | Angled exit, then the far-right taxiway | Roll to the left end, then taxi C and the centre crossing |
 | Runway 3, some takeoffs | Centre crossing, taxi C, left end | Far-right taxiway, right end |
 | Apron | In at the right, out at the left | In at the left, out at the right |
@@ -94,10 +97,10 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 
 ## Planes, cameras and controls
 
-- **Planes**: passenger narrowbody, passenger widebody, and a windowless cargo version, in fictional liveries. Moving gear, flaps, spoilers, rudder, elevators, fans and lights. My search found no free airliner model with a clear licence and moving gear and flaps. A bought model can replace mine later through the same interface.
-- **Cameras**: sketch view (straight down), auto director, tower, chase, cockpit, wing window, runway side, gate, free orbit.
-- **Controls**: trigger arrival/departure, wind direction, plane to follow, pause/1×/2×/4×, day/sunset/night, take a photo, record a film. A small panel shows flight, phase, speed and altitude.
-- **Not included**: sound, flying the plane yourself, real airline branding.
+- **Planes**: Airbus A321neo, Boeing 737-800, Boeing 787-8, Boeing 767-300ER and 767-300F freighter, in the paint of real airlines. Moving gear, flaps, spoilers, rudder, elevators, fans and lights. My search found no free airliner model with a clear licence and moving gear and flaps. A bought model can replace mine later through the same interface.
+- **Cameras** (built in step 5): Auto (a director), Map (straight down), Air (free), Tower, Runway, Gate, Follow, Pilot, Window.
+- **Controls** (built in step 5): landing, take-off, hangar, 787, direction of traffic, aircraft to follow, pause/1×/2×/4×, day/sunset/dusk/night, names. A small card shows flight, phase, speed in knots and height in feet. Still to come in step 6: take a photo, record a film.
+- **Not included**: sound, flying the plane yourself.
 
 ## Technology and performance
 
@@ -111,14 +114,18 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 | Path | Role |
 |---|---|
 | `src/sim/layout.ts` | The sketch as data: runways, taxiway network, gates, light positions |
-| `src/sim/path.ts` | Routes through the network, smooth curves, speed profiles |
-| `src/sim/flight.ts` | Arrival and departure phases, for either direction |
+| `src/sim/path.ts` | Smooth curves and speed profiles |
+| `src/sim/routes.ts` | Every route in both directions, and the blocks that keep planes apart |
+| `src/sim/plane.ts`, `specs.ts`, `papi.ts` | How one plane moves; sizes and speeds; the PAPI lights |
 | `src/sim/traffic.ts` | Wind direction, runway locks, crossings, gates, reservations |
-| `src/world/*.ts` | Materials, sky and light, ground, markings, buildings, vehicles |
-| `src/aircraft/*.ts` | Plane geometry, liveries, moving parts |
+| `src/sim/crew.ts`, `tug.ts` | Ground crews, jet bridges and tugs |
+| `src/world/*.ts` | Materials, sky and light, ground, markings, buildings, vehicles, signs, countryside, road traffic |
+| `src/aircraft/*.ts` | Measurements of each type, plane geometry, liveries, moving parts |
 | `src/film/*.ts` | High-quality frame rendering, photo and MP4 export |
-| `src/view/*.ts`, `src/ui/*`, `src/main.ts`, `index.html` | Cameras, effects, controls, startup |
-| `scripts/fetch-assets.mjs`, `scripts/bake-light.mjs` | One-time download; pre-calculated shading |
+| `src/world/flood.ts`, `night.ts`, `smoke.ts`, `trails.ts` | Light of the lamps, lights of towns and cars, tyre smoke and spray, contrails |
+| `src/view/director.ts`, `spots.ts`, `cameras.ts` | What the automatic camera shows, where cameras stand, how they move |
+| `src/view/*.ts`, `src/ui/*`, `src/main.ts`, `index.html` | Picture, effects, control bar, labels, startup |
+| `scripts/fetch-assets.mjs` | One-time download. Shading is calculated at start-up instead, which takes under a second |
 | `tests/*.test.ts`, `scripts/check-*.mjs` | Simulation tests; screenshot and frame-rate checks |
 
 Pavement, markings and routes all come from `layout.ts`, so they always match. Existing config files are kept; `package.json` gains `mediabunny`.
@@ -186,6 +193,8 @@ Braking check: the shortest planned landing (runway 2, right to left, exit at �
 
 ## B. Simulation
 
+Built in step 2. In the code, "right" (left to right) and "left" (right to left) are the two directions; route names start with E and W.
+
 - **Clock**: fixed 1/60 s steps, seeded randomness, no rendering code. The same seed always gives the same flights, so tests and film shots are repeatable.
 - **Network**: points and curved links, each link tagged with the wind direction it serves and the section it belongs to. Curves use a minimum turn radius per plane type.
 - **Movement**: the nose wheel follows the line and the main wheels trail behind it, so turns look right. Taxi about 10 m/s straight and 5 m/s in turns, with smooth starts and stops.
@@ -198,9 +207,9 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 ## C. Picture quality, live
 
 - **Light**: sky photo lights and reflects in everything; sun direction is read from the same photo so shadows match it.
-- **Shadows**: one 2048 sun shadow map that follows the camera's subject. Shading under buildings and in corners is pre-calculated by `bake-light.mjs`, split across processor cores.
+- **Shadows**: one 2048 sun shadow map that follows the camera's subject. The sun shadows of all buildings, and the soft shading on the ground around them, are calculated once at start-up and whenever the time of day changes.
 - **Ground**: layers drawn in order (grass, paving, stains, tyre marks, paint), which avoids flicker between them. Each material blends close, medium and far detail.
-- **Planes**: three detail levels, about 60k, 12k and 2.5k triangles. Bodies and wings are shaped from cross-sections. Paint, panel lines and windows are drawn into 4096-pixel textures.
+- **Planes**: three detail levels, about 125k, 19k and 3.4k triangles, chosen by size on the screen. Bodies and wings are shaped from cross-sections. Paint, panel lines and windows are drawn into textures 8192 pixels long.
 - **Terminal glass**: a shader fakes furnished rooms behind the windows without extra geometry.
 - **Final pass**: glow at quarter resolution, then film-style colour and edge smoothing in one step.
 
@@ -229,8 +238,13 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 | Step | State |
 |---|---|
 | 0 | Done |
-| 1 | Pictures ready for review in `review/step1/index.html`. **Waiting for approval.** |
-| 2 to 7 | Not started |
+| 1 | Done. Approved with real-life colours |
+| 2 | Done. All tests pass; see `review/step2/index.html` |
+| 2b | Done. PAPI lights like real ones, at Nathan's request, before step 3; see `review/papi/index.html` |
+| 3 | Done; see `review/step3/index.html` |
+| 4 | Done and approved; see `review/step4/index.html` |
+| 5 | Done; see `review/step5/index.html`. Waiting for approval |
+| 6 and 7 | Not started. Step 6 is next |
 
 Measured in step 1 on this PC (Intel UHD 620, 1920 × 1080, 5 aircraft):
 
@@ -246,6 +260,69 @@ Measured in step 1 on this PC (Intel UHD 620, 1920 × 1080, 5 aircraft):
 - The aerial view has the least room to spare. Simpler far-away aircraft (step 3) should help it.
 - Trees, farmland and hills were brought forward from step 4, because the horizon looked empty without them.
 - The runway, taxiway and building positions in section A were adjusted slightly against the photo. `src/sim/layout.ts` holds the final values.
+
+Results of step 2:
+
+- 23 tests pass, including those of the PAPI lights (`npm test`, 30 to 60 seconds). They simulate 30 hours of traffic. A separate one-time run of 48 hours with other random seeds, 939 landings, broke no rule either (after step 2b).
+- An independent checker watches every plane: never two planes on a runway, never closer than 8 m, no head-on meetings, no jumps, everybody finishes. All routes stay within 1.5 m of the painted lines.
+- A wind change takes about 3 to 14 minutes of simulated time, because planes under way finish first. Planes still far out turn away.
+- Live speed with 8 moving planes, 1920 x 1080: follow 33, pilot 38, aerial 31, straight down 32, sunset 36, apron 36 fps (after step 2b).
+- `npm start` now shows live traffic, with simple keys (F, P, 1 to 4, A, D, W, T, Space) until the real controls come in step 5. A pilot's view was brought forward from step 5, because it shows the PAPI lights best.
+
+**PAPI lights** (step 2b), built to ICAO Annex 14, Volume I, 5.3.5.24 to 5.3.5.41, 5.2.5.3 and Figure A2-23:
+
+- Four units per row, changing from red to white at 2°25', 2°45', 3°15' and 3°35', within 3 minutes of arc. Beam brightest straight ahead, about a quarter as bright 9° to the side.
+- First unit 15 m from the runway edge, then 9 m apart, lamps low on thin legs.
+- Rows stand 331 to 505 m past the landing threshold, so that the wheels of the largest planes clear it. Nathan agreed to moving them. Only the row at the right end of runway 3 stands exactly as drawn.
+- The standard puts the row on the pilot's left. Two left rows were added, at the left end of runway 2 and the right end of runway 1; the drawn right-hand rows stay. Runway 1 from the left has no room on that side.
+- The white aiming stripes, touchdown marks and tyre rubber moved level with the lights.
+- Pilots fly by the lamps only: they arrive up to 0.7° off the path, get pushed by gusts, and correct. All red or all white 11 seconds before the threshold means going round.
+- Viewer: L sits in the cockpit of the next landing, ↑ and ↓ push the plane off the path, the mouse wheel zooms, and a small display names what the lamps say.
+- Not found in the standard, so not claimed: whether the lights are switched off for the direction not in use.
+
+Results of step 3:
+
+- Four real types from one builder (`src/aircraft/airliner.ts`), each described by measurements in `src/aircraft/types.ts`: A321neo, 737-800, 767-300ER and 767-300F. Ten combinations: American, United and Delta fly the first two; United and Delta also the 767-300ER; FedEx and UPS the 767-300F. American retired its last 767 in 2020, so it has none here. Fleets were checked in December 2026.
+- The paint schemes (`src/aircraft/livery.ts`) are drawn in code after photographs; no image files are used. Names and logos belong to the airlines, so this is for private use: get permission before publishing the demo.
+- Moving parts: flaps, slats, spoilers, ailerons, elevators, rudder, thrust reversers, fans, folding legs with belly doors (none on the 737, as in real life), legs that press in, four-wheel legs on the 767, rolling and steering wheels, wings that bend, beacon and white flashes.
+- Hangars: planes stop at the open door, a tug pulls them inside, and pushes them out after maintenance. About one plane in eight goes there; key H sends the next one. The small hangar takes the A321neo and 737 only. With traffic moving right, planes from a hangar leave on runway 1; with traffic moving left they go to a gate. The stretch of taxiway A beside the hangars is used by one plane at a time when it is two-way.
+- Tugs also do the pushbacks at every gate and stand (brought forward from step 4).
+- Large planes use only the full length of the runways for take-off. The turning circles have a radius of 25 m.
+- Live speed with 8 planes: 35 to 55 fps. On a warm or busy PC the picture is drawn at down to 75% of the window size to keep motion smooth (brought forward from step 7); at a fixed 1920 x 1080 the warm PC gave 26 to 38 fps.
+- Start-up took about 9 to 10 seconds then, mostly for painting ten aircraft and loading the skies.
+- Tests: all 29 pass. Another 40 simulated hours, 762 landings and 90 hangar visits, broke no rule.
+
+Results of step 4:
+
+- **Boeing 787-8** in American's paint, from Boeing's planning document. About 1 aircraft in 30; key B calls it in. Its wings reach over the turning circles, so nobody uses those while it is about. It does not go to the hangars.
+- **Jet bridges** swing, stretch and lower themselves to the front door of each type, and draw back before the pushback.
+- **Ground crews** (`src/sim/crew.ts`): every gate and cargo stand has its own vehicles and three people. They come once the aircraft has parked and leave before the tug pushes. Places follow Boeing's servicing drawings: 737 (D6-58325-7), 767 and 767 freighter (D6-58328), 787 (D6-58333), all from [Boeing's airport planning page](https://www.boeing.com/commercial/airports/plan-manuals). The A321neo is arranged like the 737; Airbus's own document was not consulted.
+- Simplified: one baggage or container train per aircraft, no water, toilet or cleaning vehicles, and the 787 and 767 use no belt loader at the small rear door on the left.
+- The same documents showed that the 767's small rear cargo door is on the left. It was painted on the right and has been corrected.
+- FedEx loads at stand C1 and UPS at C2, each in front of its own half of the cargo hall.
+- Aircraft that have been ready the longest now leave first. Before, one could wait up to 14 minutes. Turnarounds are longer (150 seconds on average instead of 110) so that the crew has time.
+- **Buildings**: terminal with walkways, gate numbers and docking displays; check-in hall, raised road and car parks; cargo hall with lorry docks; workshops at the hangars; tower with offices.
+- **Airfield**: runway and taxiway signs at every hold line, windsocks that follow the wind, light masts, landing aids, a turning radar, grass blades near a low camera.
+- **Countryside** (`src/world/country.ts`): straight roads and fields in the American style, farms, a suburb, warehouses, a lake, a city on the horizon, moving cars, and shadows for trees and houses.
+- Live speed with 8 aircraft: 39 to 54 fps with automatic resolution (75 to 100%), measured on the warm PC at 75%. At a fixed 1920 x 1080: 28 to 36 fps. Start-up about 6 seconds.
+- Tests: all 40 pass (`npm test`). A crew test checks that no vehicle, trailer or person touches anything, for every type. Another 40 simulated hours with the demo's mix, 667 landings, 69 hangar visits and 70 waits on turning circles, broke no rule.
+
+Results of step 5:
+
+- **Four kinds of light**: day, sunset, dusk and night. The night sky (Poly Haven, CC0) has stars and a full moon; the moon itself is drawn, because the photo shows only a white blob. Sky photos are now fetched when needed, so the start loads one instead of three.
+- **Lamps really light things** (`flood.ts`): the light of all masts, street lamps, hangar doors and terminal windows is calculated once at the start and stored in space, so every surface needs one look-up. Aircraft throw soft shadows away from the masts. Landing lights and headlamps light the ground.
+- **The camera adapts to dark and bright**, like an eye. This happens entirely on the graphics chip; reading the brightness back made every eighth frame stall.
+- **Lights like in real life**: flashers run along the approach lights twice a second ([FAA, AIM 2-1-1](https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap2_section_1.html)); approach lights are on only for the direction in use; red stop bars at every hold line go out when an aircraft is cleared and are seen only from the taxiway ([SKYbrary](https://skybrary.aero/articles/runway-holding-position-lighting-and-marking)). Also lit cabin windows, lamps on the tail logo, towns, moving cars, yards and the city.
+- **Effects**: tyre smoke at touchdown, spray on wet runways, thin vapour from the flaps in damp air, and airliners with contrails about 11 km up.
+- **Director** (`director.ts`): chooses pictures by what happens. Tests over three hours of traffic: more than 85% of the landings are on the screen when the wheels touch, no picture is shorter than 2.5 seconds or longer than 33.
+- **Control bar** in the black and yellow of airport signs; it leaves when the mouse rests. Every button has a key: 1 to 9 cameras, S light, arrows aircraft, A D H B calls, W wind, L next landing, T and Space speed, N names, C bar.
+- Checks: all 45 tests pass; every button, key and mouse action works; every camera was checked in every light, 52 combinations.
+- Live speed with 8 aircraft and automatic resolution: 30 to 60 fps in the first measurement. In the last one the PC ran on battery with its processor held at about 40%: 27 to 42 fps, and the start took 13 to 27 seconds (the loading part took about 6 seconds earlier the same day). At a fixed 1920 x 1080 on battery at sunset: 19 to 30 fps. To be measured again with the charger connected.
+
+To do in later steps:
+
+- Step 6: heat shimmer behind the engines, photo and film export.
+- Step 7: speed of the gate at sunset (sun, lamps and reflections together), start-up time, `README.md`.
 
 After each step I update `PLAN.md` and show pictures of the result.
 

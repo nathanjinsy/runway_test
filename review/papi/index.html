@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nathan's PAPI lights</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; --orange: #d9680b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .try { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 24px; align-items: center; }
+  .side { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .side input { writing-mode: vertical-lr; direction: rtl; width: 34px; height: clamp(220px, 36vw, 440px); accent-color: var(--orange); cursor: pointer; }
+  .lamps { display: flex; gap: 9px; }
+  .lamps i { width: 24px; height: 24px; border-radius: 50%; background: #dc1408; border: 1.5px solid #6d0b05; }
+  .lamps i.white { background: #fff; border-color: #8b9097; }
+  #word { font-size: 21px; font-weight: 600; min-height: 1.5em; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--soft); font-weight: 600; font-size: 15px; }
+  kbd { font: inherit; font-weight: 600; background: #fff; border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; }
+  @media (max-width: 800px) { .pair, .try { grid-template-columns: 1fr; } .side input { writing-mode: horizontal-tb; direction: ltr; width: 100%; height: 34px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nathan's PAPI lights</h1>
+  <p class="soft">PAPI stands for Precision Approach Path Indicator. The lights show a landing pilot whether the aircraft is too high or too low.</p>
+
+  <h2>Try it</h2>
+  <p>You are the pilot, 1,500 m before the lights. Move the slider to fly higher or lower.</p>
+  <div class="try">
+    <img id="view" src="papi@3.0-film.jpg" alt="Runway from the air, with four PAPI lamps on each side">
+    <div class="side">
+      <span class="soft">higher</span>
+      <input id="height" type="range" min="21" max="39" value="30" aria-label="Height of the aircraft">
+      <span class="soft">lower</span>
+      <div class="lamps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div id="word" aria-live="polite"></div>
+      <span id="metres" class="soft"></span>
+    </div>
+  </div>
+
+  <h2>Up close</h2>
+  <div class="pair">
+    <figure><img src="papi-unit-film.jpg" alt="An orange box on short yellow legs with three bright round lenses"><figcaption>One unit. A row has four of them. The thin legs snap off if an aircraft ever hits one.</figcaption></figure>
+    <figure><img src="papi-dusk-film.jpg" alt="The runway at dusk with two white and two red lamps on each side"><figcaption>At dusk, on the right path: two white and two red.</figcaption></figure>
+  </div>
+
+  <h2>Like the real ones</h2>
+  <p>These points follow the international rules for airports (ICAO Annex 14).</p>
+  <table>
+    <tr><th>Real PAPI</th><th>In the demo</th></tr>
+    <tr><td>Each of the four units changes from red to white at its own angle</td><td>The same angles: 2.4°, 2.75°, 3.25° and 3.6°. The right path is 3°</td></tr>
+    <tr><td>The colour changes very suddenly</td><td>Within 0.05°, the limit in the rules</td></tr>
+    <tr><td>The light shines in a narrow beam towards landing aircraft</td><td>From the side you only see orange boxes</td></tr>
+    <tr><td>The first unit is 15 m from the runway, the others 9 m apart</td><td>The same</td></tr>
+    <tr><td>The row is on the pilot's left. There may be a second row on the right</td><td>Two left rows were added where the drawing only had the right one. At the left end of the top runway a taxiway is in the way</td></tr>
+    <tr><td>Far enough along the runway for the wheels to clear its start</td><td>Most rows moved along the runway, to about 330 m or more past the landing line</td></tr>
+    <tr><td>The big white stripes on the runway start level with the lights</td><td>The stripes moved to match</td></tr>
+    <tr><td>Pilots use the lights to correct their height</td><td>The demo's pilots do too. Four red or four white just before landing means they go round</td></tr>
+  </table>
+
+  <h2>Fly it in 3D</h2>
+  <p>Start the demo with <kbd>npm start</kbd> and press <kbd>L</kbd> to sit in the cockpit of the next landing. Hold <kbd>↑</kbd> or <kbd>↓</kbd> to push the aircraft off its path, then let go and watch the pilot use the lights to get back. The mouse wheel zooms in.</p>
+</main>
+<script>
+  const words = ['Too low', 'A little low', 'Just right', 'A little high', 'Too high'], angles = [2 + 25 / 60, 2 + 45 / 60, 3 + 15 / 60, 3 + 35 / 60];
+  const slider = document.getElementById('height'), view = document.getElementById('view'), lamps = document.querySelectorAll('.lamps i');
+  const file = (v) => `papi@${(v / 10).toFixed(1)}-film.jpg`;
+  for (let v = 21; v <= 39; v++) new Image().src = file(v);
+  function show() {
+    const v = Number(slider.value), whites = angles.filter((a) => v / 10 > a).length;
+    view.src = file(v);
+    lamps.forEach((l, i) => l.classList.toggle('white', i < whites));
+    document.getElementById('word').textContent = words[whites];
+    document.getElementById('metres').textContent = `${Math.round(1500 * Math.tan((v / 10) * Math.PI / 180))} m high`;
+  }
+  slider.addEventListener('input', show);
+  show();
+</script>
+</body>
+</html>

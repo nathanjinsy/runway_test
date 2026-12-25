@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { atmospheric, shared } from './atmosphere';
+import { BEAMS_GLSL, atmospheric, flatSky, shared } from './atmosphere';
+import { AIRPORT } from './country';
 import type { Palette } from './palette';
+import { roundedPath } from '../sim/path';
 import {
-  AREAS, CHEVRON, ISLANDS, LOOP_ISLAND, MAP_RECT, RUNUPS, RUNWAYS, RUNWAY_SHOULDER, RUNWAY_WIDTH, STANDS,
+  AREAS, CHEVRON, ISLANDS, ROADS, LOOP_ISLAND, MAP_RECT, RUNUPS, RUNWAYS, RUNWAY_SHOULDER, RUNWAY_WIDTH, STANDS, papiX,
   TAXIWAYS, TAXI_WIDTH, TURN_PADS, UNPAINTED, Z_LANE, taxiPath, type Pavement,
 } from '../sim/layout';
 
@@ -187,6 +189,7 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
     if (w > 0) a.push(...strip(CH[t.pavement], pts, w / 2));
     if (!UNPAINTED.has(t.id)) b.push(...strip(0, pts, 0));
   }
+  for (const r of ROADS) a.push(...strip(CH.dark, roundedPath(r.corners), r.width / 2));
   for (const s of AREAS) a.push(box(CH[s.pavement], ...s.rect, s.radius ?? 0, s.angle ?? 0));
   const cut = ISLANDS.map((i) => box(3, ...i.rect, i.radius));
   for (const i of ISLANDS) b.push(box(1, i.rect[0] - 8, i.rect[1] - 8, i.rect[2] + 8, i.rect[3] + 8, i.radius));
@@ -204,20 +207,21 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
     uMapA: { value: mapA.texture }, uMapB: { value: mapB.texture }, uNoise: { value: noise },
     uCol: { value: mats.col }, uNor: { value: mats.nor }, uMean: { value: mats.means },
     uRect: { value: new THREE.Vector4(x0, z1, 1 / (x1 - x0), 1 / (z1 - z0)) },
+    uTouch: { value: RUNWAYS.map((r) => new THREE.Vector2(papiX(r.id, 1) + 70, papiX(r.id, -1) - 70)) },
     uRwy: { value: RUNWAYS.map((r) => new THREE.Vector4(r.z, r.thresholdL, r.thresholdR, 0)) },
     uWet: { value: 0 }, uDetail: { value: 1 },
     uRefl: { value: null }, uReflOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
     uAO: { value: null }, uAOOn: { value: 0 }, uAORect: { value: new THREE.Vector4() },
-    uPlaneAO: { value: null }, uPlane: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPlaneK: { value: Array.from({ length: 8 }, () => new THREE.Vector2()) },
+    uPlaneAO: { value: null }, uPlane: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPlaneK: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
     cGrass: col(), cGrassDry: col(), cIsland: col(), cLoop: col(), cRunway: col(), cShoulder: col(), cConcrete: col(), cApron: col(), cDark: col(), cRunup: col(), cField: col(),
   };
 
-  // Cells get larger with distance so that positions stay precise near the camera.
-  const cuts = [-40000, -12000, -5000, -2500, -1600, -1200, -800, -400, 0, 400, 800, 1200, 1600, 2500, 5000, 12000, 40000];
+  // small cells keep positions precise near the camera; beyond the fence country.ts takes over
+  const [wx, nz, ex, sz] = AIRPORT, xs = [wx, -1600, -1200, -800, -400, 0, 400, 800, 1200, 1600, ex], zs = [nz, -800, -400, 0, 400, 800, 1200, sz];
   const pos: number[] = [], nrm: number[] = [], idx: number[] = [];
-  cuts.forEach((z) => cuts.forEach((x) => { pos.push(x, 0, z); nrm.push(0, 1, 0); }));
-  const n = cuts.length;
-  for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const k = j * n + i; idx.push(k, k + n, k + 1, k + 1, k + n, k + n + 1); }
+  zs.forEach((z) => xs.forEach((x) => { pos.push(x, 0, z); nrm.push(0, 1, 0); }));
+  const n = xs.length;
+  for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < n - 1; i++) { const k = j * n + i; idx.push(k, k + n, k + 1, k + 1, k + n, k + n + 1); }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
@@ -226,7 +230,7 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
   const mat = atmospheric(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, depthWrite: false }), (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s.fragmentShader = s.fragmentShader
+    s.fragmentShader = flatSky(s.fragmentShader, 'uWet > 0.0')
       .replace('#include <common>', `#include <common>\n${GROUND_PARS}`)
       .replace('#include <map_fragment>', GROUND_MAIN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gs.rough;')
@@ -234,21 +238,30 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
       .replace('#include <lights_fragment_end>', `
         #if NUM_DIR_LIGHTS < 2
         if (uAOOn > 0.5) { vec2 ao = (vW.xz - uAORect.xy) * uAORect.zw; vec2 e = min(ao, 1.0 - ao); if (min(e.x, e.y) > 0.0) { float k = texture2D(uAO, vec2(ao.x, 1.0 - ao.y)).r; irradiance *= k; radiance *= mix(k, 1.0, 0.4); } }
-        for (int i = 0; i < 8; i++) { vec2 k2 = uPlaneK[i]; if (k2.x <= 0.0) continue; vec2 rel = vW.xz - uPlane[i].xy; if (dot(rel, rel) > k2.y * k2.y * 0.5) continue;
-          vec2 l = vec2(dot(rel, uPlane[i].zw), dot(rel, vec2(-uPlane[i].w, uPlane[i].z))) / k2.y + 0.5;
-          float k = mix(1.0, textureLod(uPlaneAO, vec2(l.x, 1.0 - l.y), 0.0).r, k2.x); irradiance *= k; radiance *= mix(k, 1.0, 0.35); }
+        // under the lamps on masts an aircraft throws a soft shadow away from the light
+        vec2 awayQ = uFloodOn > 0.0 && floodHere.y > 0.0 ? floodHere.xz / floodHere.y : vec2(0.0); float awayL = length(awayQ); if (awayL > 3.0) awayQ *= 3.0 / awayL;
+        for (int i = 0; i < 8; i++) { vec3 k2 = uPlaneK[i]; // strength, size of the shaded square, column in the texture
+           if (k2.x <= 0.0) continue; vec2 rel = vW.xz - uPlane[i].xy; if (dot(rel, rel) > k2.y * k2.y * 0.5) continue;
+          vec2 l = vec2(dot(rel, uPlane[i].zw), dot(rel, vec2(-uPlane[i].w, uPlane[i].z))) / k2.y + 0.5; if (max(abs(l.x - 0.5), abs(l.y - 0.5)) > 0.497) continue;
+          float k = mix(1.0, textureLod(uPlaneAO, vec2((l.x + k2.z) / 4.0, 1.0 - l.y), 0.0).r, k2.x); irradiance *= k; radiance *= mix(k, 1.0, 0.35);
+          if (uFloodOn > 0.0) {
+            vec2 r2 = rel + awayQ * 4.5; vec2 l2 = vec2(dot(r2, uPlane[i].zw), dot(r2, vec2(-uPlane[i].w, uPlane[i].z))) / k2.y + 0.5;
+            float q = max(abs(l2.x - 0.5), abs(l2.y - 0.5)) > 0.497 ? 1.0 : textureLod(uPlaneAO, vec2((l2.x + k2.z) / 4.0, 1.0 - l2.y), 0.0).r;
+            reflectedLight.directDiffuse *= mix(1.0, min(1.0, 0.12 + q * q * 0.6 + k * 0.28), k2.x * min(1.0, uFloodOn * 0.9));
+          } }
         #endif
         if (uReflOn > 0.5) {
           vec2 suv = gl_FragCoord.xy / uRes; suv.x = 1.0 - suv.x; // the mirrored camera sees left and right swapped
           float smoothK = 1.0 - smoothstep(0.12, 0.75, roughnessFactor);
           float spread = 0.004 + 0.09 * roughnessFactor;
           vec4 rf = vec4(0.0); float tw = 0.0;
-          float j = fract(sin(dot(gl_FragCoord.xy + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+          float j = fract(sin(dot(gl_FragCoord.xy + uJitter * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
           for (int i = 0; i < 6; i++) { float o = (float(i) + j) / 6.0 - 0.35; float w = exp(-3.0 * o * o); rf += w * texture2D(uRefl, suv + gs.n * vec2(0.05, 0.02) + vec2(0.0, o * spread)); tw += w; }
           rf /= tw;
           radiance = mix(radiance, rf.rgb, clamp(rf.a, 0.0, 1.0) * smoothK);
           radiance += rf.rgb * (1.0 - clamp(rf.a, 0.0, 1.0)) * smoothK;
         }
+        if (uBeamOn > 0.5) irradiance += uFloodColor * vec3(1.0, 1.08, 1.25) * beams(vW.xz);
         #include <lights_fragment_end>
         // low sun shining through grass tips
         reflectedLight.directDiffuse += gs.leaf * uSunColor * pow(max(dot(normalize(hazeVec0), uSunDir), 0.0), 3.0) * 0.22 * gs.col;`);
@@ -274,14 +287,16 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
 const fl = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 const GROUND_PARS = /* glsl */ `
 varying vec3 vW;
-uniform float uTime;
+uniform float uJitter;
+${BEAMS_GLSL}
 uniform sampler2D uMapA, uMapB, uNoise, uRefl, uAO; uniform highp sampler2DArray uCol, uNor;
-uniform vec3 uMean[7]; uniform vec4 uRect, uRwy[3], uAORect; uniform float uWet, uDetail, uReflOn, uAOOn; uniform vec2 uRes; uniform sampler2D uPlaneAO; uniform vec4 uPlane[8]; uniform vec2 uPlaneK[8];
+uniform vec3 uMean[7]; uniform vec4 uRect, uRwy[3], uAORect; uniform vec2 uTouch[3]; uniform float uWet, uDetail, uReflOn, uAOOn; uniform vec2 uRes; uniform sampler2D uPlaneAO; uniform vec4 uPlane[8]; uniform vec3 uPlaneK[8];
 uniform vec3 cGrass, cGrassDry, cIsland, cLoop, cRunway, cShoulder, cConcrete, cApron, cDark, cRunup, cField;
 struct GS { vec3 col; float rough; vec2 n; float leaf; };
 vec2 gx, gy;
-vec4 mat4s(int l, vec2 uv, float s) { vec4 t = textureGrad(uCol, vec3(uv * s, float(l)), gx * s, gy * s); t.rgb /= uMean[l]; return t; }
-vec2 nor4s(int l, vec2 uv, float s) { return textureGrad(uNor, vec3(uv * s, float(l)), gx * s, gy * s).xy * 2.0 - 1.0; }
+float fine = 1.0; // 0 where the fine texture could not be seen anyway
+vec4 mat4s(int l, vec2 uv, float s) { if (fine < 0.5) return vec4(1.0, 1.0, 1.0, 0.8); vec4 t = textureGrad(uCol, vec3(uv * s, float(l)), gx * s, gy * s); t.rgb /= uMean[l]; return t; }
+vec2 nor4s(int l, vec2 uv, float s) { if (fine < 0.5) return vec2(0.0); return textureGrad(uNor, vec3(uv * s, float(l)), gx * s, gy * s).xy * 2.0 - 1.0; }
 vec4 noi(vec2 p) { return textureGrad(uNoise, p, gx * 0.0, gy * 0.0); }
 vec4 noiS(vec2 p, float s) { return textureGrad(uNoise, p * s, gx * s, gy * s); }
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -298,6 +313,7 @@ vec3 hazeVec0 = vW - cameraPosition;
   gx = dFdx(w); gy = dFdy(w);
   vec2 pxv = abs(gx) + abs(gy); float px = max(pxv.x, pxv.y);
   float farK = smoothstep(0.02, 0.35, px);          // 0 close up, 1 far away
+  fine = px < 0.5 ? 1.0 : 0.0;
   vec2 muv = vec2((w.x - uRect.x) * uRect.z, (uRect.y - w.y) * uRect.w);
   vec4 A = vec4(60.0), B = vec4(60.0);
   if (muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0) { A = textureLod(uMapA, muv, 0.0); B = textureLod(uMapB, muv, 0.0); }
@@ -318,22 +334,6 @@ vec3 hazeVec0 = vW - cameraPosition;
     // mowing stripes beside the runways
     float mow = (fract(w.y / 22.0) < 0.5 ? 1.0 : -1.0) * (1.0 - smoothstep(0.8, 2.2, pxv.y));
     g *= 1.0 + mow * 0.045 * (1.0 - smoothstep(20.0, 60.0, max(dPave, 0.0)) * 0.6);
-    // farmland beyond the fence
-    float out1 = max(max(abs(w.x) - 1720.0, w.y - 1330.0), -w.y - 1230.0);
-    if (out1 > -80.0) {
-      // fields of uneven size: big plots, each split into a few strips one way or the other
-      vec2 wq = w + (N0.zw - 0.5) * 420.0;
-      vec2 c = wq * mat2(0.94, 0.34, -0.34, 0.94) / vec2(760.0, 560.0); c.x += h21(vec2(floor(c.y), 3.0)) * 0.8;
-      vec2 id = floor(c), f = fract(c), size = vec2(760.0, 560.0);
-      float n = floor(1.0 + 3.6 * h21(id + 5.1)); bool acrossX = h21(id + 9.7) > 0.45;
-      if (acrossX) { f.x *= n; id.x += floor(f.x) * 0.137; f.x = fract(f.x); size.x /= n; } else { f.y *= n; id.y += floor(f.y) * 0.173; f.y = fract(f.y); size.y /= n; }
-      float h = h21(id * 7.3 + 1.7), h2 = h21(id * 3.1 + 17.3);
-      vec3 crop = h < 0.22 ? cGrassDry * vec3(1.12, 1.0, 0.82) : h < 0.34 ? vec3(0.150, 0.108, 0.072) : h < 0.62 ? cGrass * vec3(0.78, 0.86, 0.72) : h < 0.82 ? cField : mix(cField, cGrassDry, 0.5);
-      vec3 fc = crop * (0.84 + 0.32 * h2) * (0.78 + 0.44 * N1.y);
-      float rows = sin((acrossX ? f.x * size.x : f.y * size.y) * 0.9) * (1.0 - smoothstep(0.5, 2.4, px)); fc *= 1.0 + rows * 0.06;
-      vec2 e = min(f, 1.0 - f) * size; fc = mix(mix(cGrass * 0.55, fc, smoothstep(3.0, 14.0, px)), fc, smoothstep(2.0, 6.0 + px, min(e.x, e.y)));
-      g = mix(g, fc, smoothstep(-6.0, 6.0, out1));
-    }
     vec4 t1 = mat4s(5, w, 1.0 / 3.1), t2 = mat4s(6, w.yx + 7.0, 1.0 / 17.0);
     float l1 = dot(t1.rgb, vec3(0.33)), l2 = dot(t2.rgb, vec3(0.33));
     g *= mix(1.0, l1, 0.85 * (1.0 - farK * 0.6)) * mix(1.0, l2, 0.35 * (1.0 - farK * 0.85));
@@ -363,7 +363,7 @@ vec3 hazeVec0 = vW - cameraPosition;
       c *= 1.0 - 0.45 * joints(z + 2.675, 5.35, 0.035, pxv.y) - 0.3 * joints(w.x + lh * 30.0, 95.0, 0.05, pxv.x);
       // tyre rubber where aircraft touch down
       float t = 0.0;
-      float a1 = (w.x - (R.y + 390.0)) / 300.0, a2 = (w.x - (R.z - 390.0)) / 300.0;
+      float a1 = (w.x - uTouch[ri].x) / 260.0, a2 = (w.x - uTouch[ri].y) / 260.0;
       t = exp(-a1 * a1) + exp(-a2 * a2);
       vec2 su = vec2(w.x * 0.0016, z * 0.21 + float(ri) * 0.37); vec4 S = textureGrad(uNoise, su, gx * 0.0016, vec2(gy.x * 0.0016, gy.y * 0.21));
       float lat = exp(-pow((az - 5.0) / 3.1, 2.0)) + 0.35 * exp(-z * z / 60.0);

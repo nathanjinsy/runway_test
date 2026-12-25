@@ -9,7 +9,10 @@
     "build": "vite build",
     "preview": "vite preview --open",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node scripts/test.mjs",
+    "check:live": "node scripts/check-live.mjs",
+    "check:views": "node scripts/check-views.mjs",
+    "check:traffic": "node scripts/check-traffic.mjs",
     "check:shots": "node scripts/check-shots.mjs",
     "check:fps": "node scripts/check-fps.mjs"
   },

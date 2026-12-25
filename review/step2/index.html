@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo: traffic is moving</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; --orange: #d9680b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair, .three { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+  .three { grid-template-columns: 1fr 1fr 1fr; }
+  .three strong { color: var(--ink); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  button { font: inherit; font-size: 15px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); font-weight: 600; }
+  button:focus-visible { outline: 3px solid #8fb8e8; outline-offset: 2px; }
+  .drawing { position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  #said { min-height: 1.6em; margin-top: 8px; }
+  @media (max-width: 900px) { .pair, .three { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>The airport is running</h1>
+  <p class="soft">Aircraft now land, taxi to their gate, get pushed back and take off again, in both directions. They keep to the orange lines and wait for each other.</p>
+
+  <h2>Traffic on Nathan's drawing</h2>
+  <p>This is the demo's real traffic, shown on the pencil drawing. Click an aircraft to see what it is doing.</p>
+  <div class="bar">
+    <button data-way="right" aria-pressed="true">Left to right</button>
+    <button data-way="left" aria-pressed="false">Right to left</button>
+    <button id="play">Pause</button>
+  </div>
+  <div class="drawing">
+    <img src="../../reference/sketch.jpg" alt="Nathan's pencil drawing of the airport, with small aircraft moving along its lines">
+    <canvas id="map"></canvas>
+  </div>
+  <p id="said" class="soft" aria-live="polite">Ten times faster than real life.</p>
+
+  <h2>The PAPI lights work</h2>
+  <p>Each lamp turns from red to white at its own angle, so the colours tell the pilot how high the aircraft is. The demo's aircraft follow these lights when they land.</p>
+  <div class="three">
+    <figure><img src="papi-low-film.png" alt="Runway from the air with four red lamps on each side"><figcaption><strong>Four red:</strong> too low</figcaption></figure>
+    <figure><img src="papi-right-film.png" alt="Runway from the air with two red and two white lamps on each side"><figcaption><strong>Two red, two white:</strong> just right</figcaption></figure>
+    <figure><img src="papi-high-film.png" alt="Runway from the air with four white lamps on each side"><figcaption><strong>Four white:</strong> too high</figcaption></figure>
+  </div>
+
+  <h2>Landing and taking off, both ways</h2>
+  <div class="pair">
+    <figure><img src="touchdown-right-film.png" alt="An airliner touching down with its nose still raised"><figcaption>Landing, left to right</figcaption></figure>
+    <figure><img src="touchdown-left-film.png" alt="An airliner touching down in the other direction"><figcaption>Landing, right to left</figcaption></figure>
+    <figure><img src="takeoff-right-film.png" alt="An airliner just after leaving the ground"><figcaption>Take-off, left to right</figcaption></figure>
+    <figure><img src="takeoff-left-film.png" alt="An airliner just after leaving the ground in the other direction, with the terminal behind"><figcaption>Take-off, right to left</figcaption></figure>
+  </div>
+
+  <h2>Waiting on a turning circle</h2>
+  <figure><img src="circle-film.png" alt="An airliner going round an orange circle painted in front of the terminal"><figcaption>When a gate is still taken, the aircraft goes round the circle and waits there until the gate is free.</figcaption></figure>
+
+  <h2>The pilot's view</h2>
+  <figure><img src="pilot-left-film.png" alt="The airport seen from the cockpit during a landing"><figcaption>Landing on the lowest runway of the drawing, about 25 seconds before touchdown. The PAPI lights are the short rows on both sides of the runway.</figcaption></figure>
+</main>
+<script src="traffic.js"></script>
+<script>
+  const W = 2045, H = 1600, RATE = 10, map = document.getElementById('map'), said = document.getElementById('said'), g = map.getContext('2d');
+  let way = 'right', time = 0, playing = true, chosen = null, last = performance.now();
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  function planes() {
+    const { frames } = TRAFFIC[way], i = Math.floor(time), k = time - i, a = frames[i], b = frames[Math.min(i + 1, frames.length - 1)];
+    return a.map((p) => { const q = b.find((o) => o[0] === p[0]) ?? p; return { id: p[0], x: p[1] + (q[1] - p[1]) * k, y: p[2] + (q[2] - p[2]) * k, a: p[3] + wrap(q[3] - p[3]) * k, up: p[4] + (q[4] - p[4]) * k, says: p[5] }; });
+  }
+  // one aircraft from above, pointing right, 47 m long
+  const shape = new Path2D('M24 0 C22 -2.6 18 -3 15 -3 L6 -3 L-6 -22 L-10 -22 L-4 -3 L-15 -2.2 L-20 -8 L-23 -8 L-20.5 0 L-23 8 L-20 8 L-15 2.2 L-4 3 L-10 22 L-6 22 L6 3 L15 3 C18 3 22 2.6 24 0 Z');
+  function draw() {
+    const w = map.clientWidth * devicePixelRatio, h = map.clientHeight * devicePixelRatio;
+    if (map.width !== Math.round(w) || map.height !== Math.round(h)) { map.width = w; map.height = h; }
+    const s = map.width / W;
+    g.setTransform(s, 0, 0, s, 0, 0); g.clearRect(0, 0, W, H);
+    const list = planes();
+    for (const p of list) {
+      const size = 1.15 + Math.min(p.up, 160) / 260, lift = p.up * 0.35;
+      g.save(); g.translate(p.x + lift * 0.6 + 3, p.y + lift + 4); g.rotate(p.a); g.scale(size, size); g.fillStyle = 'rgb(20 25 35 / .32)'; g.fill(shape); g.restore();
+      g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.scale(size, size);
+      g.lineWidth = 1.6; g.strokeStyle = '#1d2733'; g.fillStyle = '#fff'; g.fill(shape); g.stroke(shape);
+      g.fillStyle = '#e4680c'; g.beginPath(); g.moveTo(-13, 0); g.lineTo(-20.5, -1.6); g.lineTo(-20.5, 1.6); g.fill();
+      g.restore();
+      if (p.id === chosen) { g.beginPath(); g.arc(p.x, p.y, 38, 0, 7); g.lineWidth = 4; g.strokeStyle = '#1668c7'; g.stroke(); }
+    }
+    const c = list.find((p) => p.id === chosen);
+    const text = c ? TRAFFIC[way].words[c.says].replace(' ', ': ') : 'Ten times faster than real life.';
+    if (said.textContent !== text) said.textContent = text;
+  }
+  function loop(now) {
+    // a page left in the background must not jump far ahead, and time never runs backwards
+    if (playing) time += Math.min(0.2, Math.max(0, (now - last) / 1000)) * RATE;
+    if (time >= TRAFFIC[way].frames.length - 1) time = 0;
+    last = now; draw(); requestAnimationFrame(loop);
+  }
+  map.addEventListener('click', (e) => {
+    const r = map.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    const near = planes().map((p) => [Math.hypot(p.x - x, p.y - y), p.id]).sort((a, b) => a[0] - b[0])[0];
+    chosen = near && near[0] < 90 ? near[1] : null;
+  });
+  for (const b of document.querySelectorAll('[data-way]')) b.addEventListener('click', () => {
+    way = b.dataset.way; time = 0; chosen = null;
+    for (const x of document.querySelectorAll('[data-way]')) x.setAttribute('aria-pressed', String(x === b));
+  });
+  document.getElementById('play').addEventListener('click', (e) => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; });
+  requestAnimationFrame(loop);
+</script>
+</body>
+</html>

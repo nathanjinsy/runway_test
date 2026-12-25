@@ -2,13 +2,15 @@ import * as THREE from 'three';
 
 /**
  * Soft contact shading on the ground: how much sky each spot sees past the given objects.
- * Renders the objects from many directions once at start-up and averages the shadows.
+ * Renders the objects from many directions once at start-up and averages the shadows. Several results can share one
+ * texture side by side: `share` gives the texture and the column to fill.
  */
-export function bakeGroundOcclusion(renderer: THREE.WebGLRenderer, objects: THREE.Object3D, rect: readonly [number, number, number, number], width: number, height: number, tall: number, count = 72): THREE.Texture {
+export function bakeGroundOcclusion(renderer: THREE.WebGLRenderer, objects: THREE.Object3D, rect: readonly [number, number, number, number], width: number, height: number, tall: number, share?: { target: THREE.WebGLRenderTarget; column: number }, count = 72): THREE.Texture {
   const [x0, z0, x1, z1] = rect;
   const S = 1536;
   const depth = new THREE.WebGLRenderTarget(S, S, { depthTexture: new THREE.DepthTexture(S, S, THREE.UnsignedIntType), generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-  const sum = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
+  const sum = share?.target ?? new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
+  if (share) { sum.viewport.set(share.column * width, 0, width, height); sum.scissor.copy(sum.viewport); sum.scissorTest = true; }
   const scene = new THREE.Scene();
   const parent = objects.parent;
   scene.add(objects);

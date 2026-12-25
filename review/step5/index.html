@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo, step 5: day, night and nine cameras</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; --sign: #ffc61a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img, video { display: block; width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
+  .lights { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+  .lights button { font: inherit; font-size: 15px; padding: 7px 18px; border: 0; border-radius: 4px; background: #16181b; color: #f4f3ee; cursor: pointer; }
+  .lights button[aria-pressed="true"] { background: var(--sign); color: #14130d; font-weight: 600; }
+  button:focus-visible, video:focus-visible { outline: 3px solid #8fb8e8; outline-offset: 2px; }
+  .stack { position: relative; aspect-ratio: 16 / 9; }
+  .stack img { position: absolute; inset: 0; opacity: 0; transition: opacity .7s; }
+  .stack img.on { opacity: 1; }
+  kbd { font: 600 14px "Segoe UI", system-ui, sans-serif; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff; padding: 1px 8px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+  dd { margin: 0; }
+  ul { max-width: 72ch; padding-left: 1.2em; margin: 0; } li { margin: 0 0 8px; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .stack img { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Day, night and nine cameras</h1>
+  <p class="soft">The airport now has four kinds of light, a control bar, and a director that finds the best view by itself.</p>
+  <figure><img src="final.jpg" width="1600" height="900" alt="A UPS freighter seconds before landing, seen from behind, with the lit runway ahead and a dark evening sky"><figcaption>UPS 205 seconds before landing. Four red PAPI lamps on each side: from this low camera, everything is “too low”.</figcaption></figure>
+
+  <h2>The director at work</h2>
+  <p>One minute, recorded live on this PC. Nobody touches the controls except to change the light.</p>
+  <figure><video src="clip.mp4" width="960" height="540" controls muted loop playsinline preload="auto" aria-label="One minute of the demo with automatic cameras"></video><figcaption>It switches between the runway, the cabin window, the gate and an aircraft on its way.</figcaption></figure>
+
+  <h2>One moment, four kinds of light</h2>
+  <div class="lights" role="group" aria-label="Light"><button data-t="day">Day</button><button data-t="sunset">Sunset</button><button data-t="dusk">Dusk</button><button data-t="night">Night</button></div>
+  <div class="pair">
+    <figure><div class="stack" data-n="apron"></div><figcaption>An American 737 at the gate. After sunset, the lamps on the masts light the apron.</figcaption></figure>
+    <figure><div class="stack" data-n="air"></div><figcaption>The same airport from the air, with streets, houses and cars around it.</figcaption></figure>
+  </div>
+
+  <h2>The cameras</h2>
+  <p>Press a camera button twice to see the same thing from another angle. In every camera, the mouse turns the view and its wheel zooms.</p>
+  <div class="pair">
+    <figure><img src="controls.jpg" alt="A United 737 landing in front of a golden sky, with the control bar below"><figcaption>Runway, with the control bar. The bar disappears when the mouse rests.</figcaption></figure>
+    <figure><img src="map.jpg" alt="The airport from straight above with flight numbers above the aircraft"><figcaption>Map: straight down, like Nathan’s drawing. Click a flight number to follow that aircraft.</figcaption></figure>
+    <figure><img src="window.jpg" alt="A wing with its flaps out at sunset, seen through a cabin window"><figcaption>Window: the flaps, spoilers and wing really move.</figcaption></figure>
+    <figure><img src="window-night.jpg" alt="The wing at night with the moon above the lit terminal"><figcaption>Window at night, with the moon over the terminal.</figcaption></figure>
+    <figure><img src="pilot.jpg" alt="The lit runway at night from the cockpit"><figcaption>Pilot: on the way to the runway at night.</figcaption></figure>
+    <figure><img src="tower.jpg" alt="Two Delta aircraft at dusk through a long lens"><figcaption>Tower: through a long lens from the gallery.</figcaption></figure>
+    <figure><img src="gate.jpg" alt="A Delta aircraft at gate 5 at night"><figcaption>Gate: Delta at gate 5 at night, with its cabin lights on.</figcaption></figure>
+    <figure><img src="hangar.jpg" alt="A tug pulls a UPS freighter towards hangar 1 at dusk"><figcaption>Gate also shows the hangars.</figcaption></figure>
+  </div>
+
+  <h2>Smoke, spray and lights</h2>
+  <div class="pair">
+    <figure><img src="smoke-day.jpg" alt="White smoke behind the wheels of a landing American A321neo"><figcaption>The tyres smoke when they touch the runway.</figcaption></figure>
+    <figure><img src="spray.jpg" alt="Spray behind the wheels of an American aircraft on a wet runway at sunset"><figcaption>On the wet runway they throw up spray.</figcaption></figure>
+    <figure><img src="night-landing.jpg" alt="An American aircraft landing at night with lit cabin windows, below the moon"><figcaption>At night: lit cabin windows, and small lamps that light up the tail.</figcaption></figure>
+    <figure><img src="dusk-takeoff.jpg" alt="A United aircraft climbing away at dusk"><figcaption>United climbs away over the lit runway.</figcaption></figure>
+  </div>
+
+  <h2>For Nathan: like in real life</h2>
+  <ul>
+    <li>White flashes run along the approach lights towards the runway, twice a second.</li>
+    <li>The approach lights are on only for the direction in use. When the wind turns, the other side comes on.</li>
+    <li>Every hold line has a red stop bar. It goes out when an aircraft may cross, and comes on again behind it.</li>
+    <li>Contrails belong to airliners about 11 km up, where it is cold enough. Near the ground, only the flaps leave thin vapour in damp air.</li>
+    <li>Speed is shown in knots and height in feet, as pilots read them.</li>
+  </ul>
+
+  <h2>Try it</h2>
+  <p>Run <kbd>npm start</kbd> and move the mouse. Everything has a button; these are the keys.</p>
+  <dl>
+    <dt><kbd>1</kbd> to <kbd>9</kbd></dt><dd>Cameras: auto, map, air, tower, runway, gate, follow, pilot, window.</dd>
+    <dt><kbd>S</kbd></dt><dd>Next light: day, sunset, dusk, night.</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Another aircraft. A click on an aircraft works too.</dd>
+    <dt><kbd>A</kbd> <kbd>D</kbd> <kbd>H</kbd> <kbd>B</kbd></dt><dd>Call a landing, a take-off, a trip to a hangar, or American’s 787.</dd>
+    <dt><kbd>W</kbd></dt><dd>Turn the wind, so that traffic runs the other way.</dd>
+    <dt><kbd>L</kbd></dt><dd>Sit in the cockpit of the next landing. Hold <kbd>↑</kbd> or <kbd>↓</kbd> to leave the path and watch the PAPI lights.</dd>
+    <dt><kbd>T</kbd> <kbd>Space</kbd></dt><dd>Faster, pause.</dd>
+    <dt><kbd>N</kbd> <kbd>C</kbd></dt><dd>Names on or off, control bar on or off.</dd>
+  </dl>
+</main>
+<script>
+  const names = { day: 'by day', sunset: 'at sunset', dusk: 'at dusk', night: 'at night' }, what = { apron: 'An American 737 at the gate', air: 'The airport from the air' };
+  for (const s of document.querySelectorAll('.stack')) for (const t in names) { const i = new Image(1600, 900); i.src = `${s.dataset.n}-${t}.jpg`; i.alt = `${what[s.dataset.n]} ${names[t]}`; i.dataset.t = t; s.append(i); }
+  const show = (t) => { document.querySelectorAll('.lights button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === t)); document.querySelectorAll('.stack img').forEach((i) => { i.classList.toggle('on', i.dataset.t === t); i.setAttribute('aria-hidden', i.dataset.t !== t); }); };
+  document.querySelector('.lights').addEventListener('click', (e) => { if (e.target.dataset.t) show(e.target.dataset.t); });
+  show('dusk');
+</script>
+</body>
+</html>

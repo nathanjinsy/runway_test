@@ -159,7 +159,8 @@ export class Foil {
   }
   /** Fixed part from the leading edge back to xEnd. */
   fixed(t0: number, t1: number, xEnd: number, nt = 8, nx = 22, capStart = false, capEnd = false): THREE.BufferGeometry {
-    const xs = range(0, 1, nx).map((k) => xEnd * k * k * (3 - 2 * k) * 0.35 + xEnd * k * k * 0.65);
+    // the same points along the chord whatever xEnd is, so that neighbouring pieces meet without gaps
+    const xs = [...range(0, 1, nx).map((k) => k * k * (3 - 2 * k) * 0.35 + k * k * 0.65).filter((x) => x < xEnd - 0.012), xEnd];
     const parts = [this.skin(t0, t1, nt, xs, 1), this.skin(t0, t1, nt, xs, -1)];
     if (xEnd < 1) {
       const pts: V3[] = [];
@@ -192,6 +193,32 @@ export class Foil {
     const g = mergeGeometries(parts)!;
     g.translate(-h0.x, -h0.y, -h0.z);
     return { geometry: g, origin: h0, axis: h1.sub(h0).normalize() };
+  }
+
+  /** A thin plate lying on the upper surface between two chord fractions; it hinges at its front edge. */
+  plate(t0: number, t1: number, x0: number, x1: number, nt = 3, thick = 0.022): THREE.BufferGeometry {
+    const ts = range(t0, t1, nt), xs = range(x0, x1, 3), uv = (t: number, x: number) => this.uvOf(this.point(t, x, 1)[0], this.spanOf(t), true);
+    const parts = [surface(ts, xs, (t, x) => this.point(t, x, 1, 0.005), uv, true), surface(ts, xs, (t, x) => this.point(t, x, 1, 0.005 - thick), uv)];
+    const edge = (at: (k: number) => [number, number], n: number, normal: V3) => {
+      const pts: V3[] = [];
+      for (let i = 0; i <= n; i++) { const [t, x] = at(i / n); pts.push(this.point(t, x, 1, 0.005), this.point(t, x, 1, 0.005 - thick)); }
+      parts.push(this.face(pts, normal, uv(t0, x1)));
+    };
+    edge((k) => [t0 + (t1 - t0) * k, x1], nt, [-1, 0, 0]); edge((k) => [t0, x0 + (x1 - x0) * k], 2, [0, 0, -1]); edge((k) => [t1, x0 + (x1 - x0) * k], 2, [0, 0, 1]);
+    return mergeGeometries(parts)!;
+  }
+  /** A shell over the leading edge, reaching back to `up` on the upper side and `down` on the lower side. */
+  slat(t0: number, t1: number, up: number, down: number, nt = 4, nx = 12): THREE.BufferGeometry {
+    const at = (t: number, u: number, off: number) => this.point(t, u > 0 ? up * u * u : down * u * u, u > 0 ? 1 : -1, off);
+    const uv = (t: number, u: number) => this.uvOf(at(t, u, 0)[0], this.spanOf(t), u > 0);
+    const ts = range(t0, t1, nt), us = range(-1, 1, nx), outer = surface(ts, us, (t, u) => at(t, u, 0.008), uv, true), pts: V3[] = [];
+    for (const t of ts) pts.push(at(t, 1, 0.008), at(t, -1, 0.008));
+    return mergeGeometries([outer, this.face(pts, [-1, 0, 0], uv(t0, 0))])!;
+  }
+  /** Hinge line through two points of the surface. */
+  line(t0: number, t1: number, x: number, side: number): { origin: THREE.Vector3; axis: THREE.Vector3 } {
+    const a = new THREE.Vector3(...this.point(t0, x, side)), b = new THREE.Vector3(...this.point(t1, x, side));
+    return { origin: a, axis: b.sub(a).normalize() };
   }
 }
 

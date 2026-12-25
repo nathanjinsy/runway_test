@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo, step 4: a working airport</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; --orange: #d9680b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
+  .bar { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+  button { font: inherit; font-size: 15px; min-width: 84px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #8fb8e8; outline-offset: 2px; }
+  input[type="range"] { flex: 1; accent-color: var(--orange); }
+  #said { min-height: 1.6em; margin-top: 8px; }
+  kbd { font: 600 14px "Segoe UI", system-ui, sans-serif; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff; padding: 1px 8px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+  dd { margin: 0; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>A working airport</h1>
+  <p class="soft">Jet bridges that reach the door, ground crews with a job to do, finished buildings, and a real countryside.</p>
+  <figure><img src="sunset-film.jpg" alt="The terminal at sunset, with the sun mirrored in the wet concrete of the apron"><figcaption>Sunset after rain, in front of gate 3.</figcaption></figure>
+
+  <h2>Watch one turnaround</h2>
+  <p>A United A321neo parks at gate 2. The jet bridge swings to its door, the crew unloads and refuels it, everybody drives back, and a tug pushes it out.</p>
+  <figure>
+    <img id="film" src="turn/00.jpg" width="1120" height="630" alt="An aircraft at a gate, seen from above and behind">
+    <div class="bar"><button id="play">Pause</button><input id="at" type="range" min="0" value="0" step="1" aria-label="Moment of the turnaround"></div>
+    <figcaption id="said"></figcaption>
+  </figure>
+
+  <h2>Every vehicle has its real place</h2>
+  <p>The positions follow Boeing's own servicing drawings. The Airbus is arranged like the 737. Large aircraft get container loaders and take fuel at the left wing. The freighter is loaded through the big door on its left.</p>
+  <div class="pair">
+    <figure><img src="gate-front-film.jpg" alt="A United Boeing 767 at gate 3 with container trailers beside it"><figcaption>A United 767 at gate 3, with a train of containers.</figcaption></figure>
+    <figure><img src="cargo-front-film.jpg" alt="A UPS Boeing 767 freighter in front of the UPS half of the cargo hall"><figcaption>UPS loads in front of its own hall. FedEx has the other half.</figcaption></figure>
+    <figure><img src="bridge-door-film.jpg" alt="The jet bridge touching the front door of a Delta aircraft"><figcaption>The folding hood of the jet bridge at the door of a Delta A321neo.</figcaption></figure>
+    <figure><img src="hangar-wait-film.jpg" alt="A United Boeing 767 waiting in front of hangar 1"><figcaption>The hangars now have workshops, lamps and numbers.</figcaption></figure>
+  </div>
+
+  <h2>American's big one</h2>
+  <p>The Boeing 787-8 has its swept wing tips and saw-tooth engines. As in real life it is a rare guest: about one aircraft in thirty. Press <kbd>B</kbd> to call it in.</p>
+  <div class="pair">
+    <figure><img src="b788.american.card-film.jpg" alt="American Airlines Boeing 787-8 on the apron"><figcaption>American, Boeing 787-8.</figcaption></figure>
+    <figure><img src="gate-american-film.jpg" alt="The American Boeing 787 at a gate with its ground crew"><figcaption>At the gate, with everybody at work.</figcaption></figure>
+  </div>
+
+  <h2>Before and after</h2>
+  <div class="pair">
+    <figure><img src="before-air.jpg" alt="The airport from the air before step 4, with plain buildings and wavy fields"><figcaption>Before</figcaption></figure>
+    <figure><img src="after-air-film.jpg" alt="The same view after step 4, with vehicles, roads, warehouses, suburbs and straight fields"><figcaption>Now</figcaption></figure>
+    <figure><img src="before-back.jpg" alt="The back of the terminal before step 4: bare concrete"><figcaption>Before</figcaption></figure>
+    <figure><img src="after-back-film.jpg" alt="The same view after step 4, with a check-in hall and car parks"><figcaption>Now</figcaption></figure>
+  </div>
+
+  <h2>Around the airport</h2>
+  <div class="pair">
+    <figure><img src="roadside-film.jpg" alt="Check-in hall, raised road and car parks behind the terminal"><figcaption>The road side: check-in hall, raised road, car parks, cars and buses.</figcaption></figure>
+    <figure><img src="suburb-film.jpg" alt="Rows of houses and trees, with warehouses and the airport behind them"><figcaption>Homes and warehouses to the north.</figcaption></figure>
+    <figure><img src="farms-film.jpg" alt="Farmland with straight fields, a lake and tree rows"><figcaption>Fields and a lake to the south-west.</figcaption></figure>
+    <figure><img src="pilot-left-film.jpg" alt="View from the cockpit on the approach over fields to runway 27L"><figcaption>What an American pilot sees on the way to runway 27L.</figcaption></figure>
+    <figure><img src="sign-film.jpg" alt="A red sign with 09L-27R and a yellow letter M beside a taxiway"><figcaption>Runway signs at every hold line. This is taxiway M, in front of runway 09L-27R.</figcaption></figure>
+    <figure><img src="airport-film.jpg" alt="The airport from the air"><figcaption>All of it from the air.</figcaption></figure>
+  </div>
+
+  <h2>Still Nathan's drawing</h2>
+  <p>New things only went where the drawing has empty space: the tower, the radar, the roads and the car parks behind the buildings.</p>
+  <div class="pair">
+    <figure><img src="../../reference/sketch.jpg" alt="Nathan's pencil drawing of the airport"><figcaption>The drawing.</figcaption></figure>
+    <figure><img src="layout.jpg" alt="The airport seen from straight above"><figcaption>The demo from straight above.</figcaption></figure>
+  </div>
+
+  <h2>Try it</h2>
+  <p>Run <kbd>npm start</kbd>, then use these keys.</p>
+  <dl>
+    <dt><kbd>F</kbd></dt><dd>Follow the next aircraft. The text in the corner says what it and its crew are doing.</dd>
+    <dt><kbd>B</kbd></dt><dd>Call in American's 787.</dd>
+    <dt><kbd>H</kbd></dt><dd>Send the next possible aircraft to a hangar.</dd>
+    <dt><kbd>W</kbd></dt><dd>Turn the wind. The windsocks turn first, then the traffic.</dd>
+    <dt><kbd>T</kbd></dt><dd>Make time run faster.</dd>
+  </dl>
+</main>
+<script src="turn.js"></script>
+<script>
+  const turn = window.TURN, film = document.querySelector('#film'), at = document.querySelector('#at'), said = document.querySelector('#said'), play = document.querySelector('#play');
+  const name = (i) => `turn/${String(i).padStart(2, '0')}.jpg`, clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const pictures = turn.map((_, i) => { const p = new Image(); p.src = name(i); return p; });
+  at.max = turn.length - 1;
+  let now = 0, running = !matchMedia('(prefers-reduced-motion: reduce)').matches, visible = true;
+  const show = (i) => { now = i; if (pictures[i].complete) film.src = pictures[i].src; at.value = i; said.textContent = `${clock(turn[i][0])}  ${turn[i][1]}`; };
+  const label = () => { play.textContent = running ? 'Pause' : 'Play'; };
+  play.onclick = () => { running = !running; label(); };
+  at.oninput = () => { running = false; label(); show(Number(at.value)); };
+  new IntersectionObserver((e) => { visible = e[0].isIntersecting; }).observe(film);
+  setInterval(() => { if (running && visible) show((now + 1) % turn.length); }, 420);
+  label(); show(0);
+</script>
+</body>
+</html>

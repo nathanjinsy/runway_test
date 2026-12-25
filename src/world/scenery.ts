@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { atmospheric, shared } from './atmosphere';
+import type { Block, TreeSpot } from './country';
 
 interface TreeInfo { id: string; height: number; halfWidth: number }
 
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 
-/** Woods and hedges outside the fence. Each tree is a flat picture that turns towards the camera. */
-export async function createTrees(base: string): Promise<THREE.Mesh> {
+export interface Trees { mesh: THREE.Group; shadows: THREE.Group; /** Light and direction of the shadows; call when the sun changes. */ setSun(strength: number): void }
+
+/** Trees outside the fence, each a flat picture that turns towards the camera, and the shadows of trees and houses on the ground. */
+export async function createTrees(base: string, spots: readonly TreeSpot[], blocks: readonly Block[]): Promise<Trees> {
   const [info, tex] = await Promise.all([
     fetch(`${base}trees/trees.json`).then((r) => r.json() as Promise<TreeInfo[]>),
     new THREE.TextureLoader().loadAsync(`${base}trees/color.webp`),
@@ -14,44 +17,21 @@ export async function createTrees(base: string): Promise<THREE.Mesh> {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.premultiplyAlpha = true;
   tex.anisotropy = 4;
-  const rnd = seeded(4242);
-  const items: number[] = [], kinds: number[] = [];
-  const free = (x: number, z: number) => {
-    const inside = Math.abs(x) < 1745 && z < 1370 && z > -1080;
-    // keep the ends of the runways clear for approaching aircraft
-    const path = [0, 431, 943].some((r) => Math.abs(z - r) < 70) && Math.abs(x) < 2600;
-    return !inside && !path;
-  };
-  const put = (x: number, z: number, h: number) => {
-    if (!free(x, z)) return;
-    const k = Math.floor(rnd() * info.length * 4);
-    items.push(x, z, h * (0.95 + rnd() * 0.6), rnd());
-    kinds.push(k);
-  };
-  // woods
-  for (let i = 0; i < 170; i++) {
-    const a = rnd() * Math.PI * 2, r = 1950 + rnd() ** 1.5 * 5200;
-    const cx = Math.cos(a) * r * 1.12, cz = Math.sin(a) * r * 0.95 + 100, w = 60 + rnd() * 260, d = 40 + rnd() * 120, t = rnd() * 3.14;
-    const n = Math.round((w * d) / (r < 3200 ? 210 : 420));
-    for (let k = 0; k < n; k++) { const u = (rnd() - 0.5) * 2 * w, v = (rnd() - 0.5) * 2 * d; if ((u / w) ** 2 + (v / d) ** 2 > 1) continue; put(cx + u * Math.cos(t) - v * Math.sin(t), cz + u * Math.sin(t) + v * Math.cos(t), 13 + rnd() * 6); }
-  }
-  // hedgerows
-  for (let i = 0; i < 130; i++) {
-    const a = rnd() * Math.PI * 2, r = 1850 + rnd() * 3600, t = rnd() < 0.5 ? 0.35 : 0.35 + Math.PI / 2, l = 200 + rnd() * 500;
-    const cx = Math.cos(a) * r * 1.15, cz = Math.sin(a) * r;
-    for (let s = -l / 2; s < l / 2; s += 7 + rnd() * 12) put(cx + Math.cos(t) * s + rnd() * 5, cz + Math.sin(t) * s + rnd() * 5, 8 + rnd() * 6);
-  }
-  // rows behind the terminal
-  for (const z of [-1096, -1118]) for (let x = -1500; x < 1500; x += 15 + rnd() * 9) put(x, z + rnd() * 8, 10 + rnd() * 4);
+  const rnd = seeded(4242), items: number[] = [], kinds: number[] = [];
+  for (const t of spots) { kinds.push(Math.floor(rnd() * info.length * 4)); items.push(t.x, t.z, t.h, rnd()); }
 
-  const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  g.setAttribute('aTree', new THREE.InstancedBufferAttribute(new Float32Array(items), 4));
-  g.setAttribute('aKind', new THREE.InstancedBufferAttribute(new Float32Array(kinds), 1));
-  g.instanceCount = kinds.length;
+  const cells = new Map<string, number[]>();
+  spots.forEach((t, i) => { const key = `${Math.floor(t.x / 2600)} ${Math.floor(t.z / 2600)}`; (cells.get(key) ?? cells.set(key, []).get(key)!).push(i); });
+  /** One square of land: the same four corners for each of its trees. */
+  const squares = (corners: number[], bySort: string) => [...cells.values()].map((list) => {
+    const g = new THREE.InstancedBufferGeometry(), at = new Float32Array(list.length * 4), sort = new Float32Array(list.length), box = new THREE.Box3();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    list.forEach((n, i) => { at.set(items.slice(n * 4, n * 4 + 4), i * 4); sort[i] = kinds[n]!; const t = spots[n]!; box.expandByPoint(new THREE.Vector3(t.x, 0, t.z)); });
+    g.setAttribute('aTree', new THREE.InstancedBufferAttribute(at, 4)); g.setAttribute(bySort, new THREE.InstancedBufferAttribute(sort, 1)); g.instanceCount = list.length;
+    g.boundingSphere = box.expandByScalar(60).getBoundingSphere(new THREE.Sphere());
+    return g;
+  });
   const rows = info.length;
   const m = atmospheric(new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide }), (s) => {
     s.uniforms.uTrees = { value: tex };
@@ -76,10 +56,38 @@ diffuseColor.rgb = tc.rgb / max(a, 0.05) * vTone * vec3(1.0, 1.3, 0.85); float u
 reflectedLight.directDiffuse += uSunColor * diffuseColor.rgb * vec3(1.1, 1.0, 0.5) * 0.16 * pow(max(dot(normalize((vec4(-vViewPosition, 0.0) * viewMatrix).xyz), uSunDir), 0.0), 4.0);`);
   }, 'trees');
   m.alphaToCoverage = true;
-  const mesh = new THREE.Mesh(g, m);
-  mesh.frustumCulled = false;
+  const mesh = new THREE.Group();
+  for (const g of squares([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 'aKind')) mesh.add(new THREE.Mesh(g, m));
   mesh.name = `trees ${kinds.length}`;
-  return mesh;
+
+  // shadows lie flat on the ground, pointing away from the sun
+  const uniforms = { ...shared, uTrees: { value: tex }, uTile: { value: info.map((i) => new THREE.Vector2(i.halfWidth / i.height, (i.halfWidth * 2) / i.height)) }, uDark: { value: 0.5 } };
+  const shade = new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    vertexShader: /* glsl */ `attribute vec4 aTree; attribute float aSort; uniform vec3 uSunDir; uniform vec2 uTile[${rows}]; varying vec3 vT; varying vec3 vP;
+      void main() {
+        vec2 away = -normalize(uSunDir.xz + vec2(1e-5)), side = vec2(-away.y, away.x); float cot1 = min(length(uSunDir.xz) / max(uSunDir.y, 0.02), 5.0); vec2 p = aTree.xy;
+        int row = int(aSort) / 4; vec2 tile = uTile[row]; p += side * position.x * tile.x * aTree.z + away * position.y * tile.y * aTree.z * cot1; vT = vec3((mod(aSort, 4.0) + (position.x * 0.5 + 0.5)) / 4.0, 1.0 - (float(row) + 1.0 - clamp(position.y, 0.006, 0.985)) / ${rows}.0, 0.0);
+        vP = vec3(p.x, 0.04, p.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `uniform sampler2D uTrees; uniform float uDark, uHazeDensity; varying vec3 vT; varying vec3 vP;
+      void main() { float a = vT.z > 0.5 ? 1.0 : smoothstep(0.12, 0.6, texture2D(uTrees, vT.xy).a); a *= uDark * exp(-uHazeDensity * distance(vP, cameraPosition)); if (a < 0.01) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, a); }`,
+  });
+  const shadows = new THREE.Group();
+  for (const g of squares([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 'aSort')) { const one = new THREE.Mesh(g, shade); one.renderOrder = 12; shadows.add(one); }
+  // the shadow of a box is its outline drawn along the ground, away from the sun: six corners
+  const o = new THREE.InstancedBufferGeometry(), place = new Float32Array(blocks.length * 4), high = new Float32Array(blocks.length);
+  blocks.forEach((b, i) => { place.set([b.x, b.z, b.w, b.d], i * 4); high[i] = b.h; });
+  o.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, -1, 1, 1, 1, 1, -1, 1, 1, -1, 1, 0], 3)); o.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5]);
+  o.setAttribute('aBox', new THREE.InstancedBufferAttribute(place, 4)); o.setAttribute('aHigh', new THREE.InstancedBufferAttribute(high, 1)); o.instanceCount = blocks.length;
+  const boxes = new THREE.Mesh(o, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    vertexShader: /* glsl */ `attribute vec4 aBox; attribute float aHigh; uniform vec3 uSunDir; varying vec3 vT; varying vec3 vP;
+      void main() { vec2 to = -uSunDir.xz / max(uSunDir.y, 0.17) * aHigh, s = vec2(to.x < 0.0 ? -1.0 : 1.0, to.y < 0.0 ? -1.0 : 1.0); vec2 p = aBox.xy + position.xy * s * aBox.zw + to * position.z; vT = vec3(0.0, 0.0, 1.0); vP = vec3(p.x, 0.04, p.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
+    fragmentShader: shade.fragmentShader,
+  }));
+  boxes.frustumCulled = false; boxes.renderOrder = 12; shadows.add(boxes);
+  return { mesh, shadows, setSun(k) { uniforms.uDark.value = k; shadows.visible = k > 0.01; } };
 }
 
 /** Ridges on the horizon, 9 to 22 km away. */
@@ -106,6 +114,5 @@ export function createHills(): THREE.Mesh {
   const m = atmospheric(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), undefined, 'hills');
   const mesh = new THREE.Mesh(g, m);
   mesh.frustumCulled = false;
-  void shared;
   return mesh;
 }

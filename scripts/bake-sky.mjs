@@ -97,8 +97,9 @@ if (!isMainThread) {
   const t = Date.now();
   const outDir = path.join(root, 'public', 'assets', 'sky');
   await mkdir(outDir, { recursive: true });
-  const meta = {}, blobs = { '/': Buffer.from('<!doctype html><title>bake</title>') };
-  const names = Object.entries(SKIES);
+  const only = process.argv.slice(2), known = await readFile(path.join(outDir, 'sky.json'), 'utf8').then(JSON.parse, () => ({}));
+  const meta = only.length ? known : {}, blobs = { '/': Buffer.from('<!doctype html><title>bake</title>') };
+  const names = Object.entries(SKIES).filter(([n]) => !only.length || only.includes(n));
   const saved = [];
   const server = await localServer({}, blobs, async (name, data) => { await writeFile(path.join(outDir, name), data); saved.push(`${name} ${(data.length / 1e6).toFixed(1)} MB`); });
   const browser = await launchEdge();

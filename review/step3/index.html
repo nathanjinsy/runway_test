@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo: real airlines and hangars</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; --orange: #d9680b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  figcaption strong { color: var(--ink); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  button { font: inherit; font-size: 15px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); font-weight: 600; }
+  button:focus-visible { outline: 3px solid #8fb8e8; outline-offset: 2px; }
+  .drawing { position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  #said { min-height: 1.6em; margin-top: 8px; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Real airlines, and planes in the hangars</h1>
+  <p class="soft">American, United, Delta, FedEx and UPS, each with aircraft it really flies.</p>
+  <figure><img src="hangar-out-film.jpg" alt="An American Airlines Airbus being pushed out of a hangar by a tug"><figcaption>An American A321neo leaves the small hangar after maintenance.</figcaption></figure>
+
+  <h2>Into the hangar</h2>
+  <p>Aircraft taxi up the dark driveways from the drawing and stop at the open door. A tug backs up to the nose wheel, pulls the aircraft inside, and later pushes it out again.</p>
+  <div class="pair">
+    <figure><img src="hangar-wait-film.jpg" alt="A UPS freighter in front of a large open hangar"><figcaption>A UPS freighter waits at the door. The tug is coming out to fetch it.</figcaption></figure>
+    <figure><img src="hangar-door-film.jpg" alt="A United Boeing 767 being pulled towards the hangar door"><figcaption>A United 767 on its way in.</figcaption></figure>
+    <figure><img src="hangar-in-film.jpg" alt="A United Boeing 767 parked inside the hangar"><figcaption>Inside, between the work platforms.</figcaption></figure>
+    <figure><img src="tug-film.jpg" alt="A low white tug holding the nose wheel of a Delta Boeing 737"><figcaption>The gates have tugs too: a Delta 737 is pushed back.</figcaption></figure>
+  </div>
+
+  <h2>All of it on Nathan's drawing</h2>
+  <p>The demo's traffic on the pencil drawing, now with the hangars on the left. Click an aircraft to see what it is doing.</p>
+  <div class="bar">
+    <button data-way="right" aria-pressed="true">Left to right</button>
+    <button data-way="left" aria-pressed="false">Right to left</button>
+    <button id="play">Pause</button>
+  </div>
+  <div class="drawing">
+    <img src="../../reference/sketch.jpg" alt="Nathan's pencil drawing of the airport, with small aircraft moving along its lines">
+    <canvas id="map"></canvas>
+  </div>
+  <p id="said" class="soft" aria-live="polite">Ten times faster than real life.</p>
+
+  <h2>The fleet</h2>
+  <div class="pair">
+    <figure><img src="a321.american.card-film.jpg" alt="American Airbus A321neo on the apron"><figcaption><strong>American</strong> Airbus A321neo</figcaption></figure>
+    <figure><img src="b738.american.card-film.jpg" alt="American Boeing 737-800 on the apron"><figcaption><strong>American</strong> Boeing 737-800</figcaption></figure>
+    <figure><img src="a321.united.card-film.jpg" alt="United Airbus A321neo on the apron"><figcaption><strong>United</strong> Airbus A321neo</figcaption></figure>
+    <figure><img src="b738.united.card-film.jpg" alt="United Boeing 737-800, with double wing tips on the apron"><figcaption><strong>United</strong> Boeing 737-800, with double wing tips</figcaption></figure>
+    <figure><img src="b763.united.card-film.jpg" alt="United Boeing 767-300ER on the apron"><figcaption><strong>United</strong> Boeing 767-300ER</figcaption></figure>
+    <figure><img src="a321.delta.card-film.jpg" alt="Delta Airbus A321neo on the apron"><figcaption><strong>Delta</strong> Airbus A321neo</figcaption></figure>
+    <figure><img src="b738.delta.card-film.jpg" alt="Delta Boeing 737-800 on the apron"><figcaption><strong>Delta</strong> Boeing 737-800</figcaption></figure>
+    <figure><img src="b763.delta.card-film.jpg" alt="Delta Boeing 767-300ER on the apron"><figcaption><strong>Delta</strong> Boeing 767-300ER</figcaption></figure>
+    <figure><img src="b763f.fedex.card-film.jpg" alt="FedEx Boeing 767-300F freighter on the apron"><figcaption><strong>FedEx</strong> Boeing 767-300F freighter</figcaption></figure>
+    <figure><img src="b763fw.ups.card-film.jpg" alt="UPS Boeing 767-300F freighter on the apron"><figcaption><strong>UPS</strong> Boeing 767-300F freighter</figcaption></figure>
+  </div>
+
+  <h2>In action</h2>
+  <div class="pair">
+    <figure><img src="wide-sunset-film.jpg" alt="A United Boeing 767 just above a wet runway at sunset"><figcaption>A 767 a moment before touchdown.</figcaption></figure>
+    <figure><img src="wide-brake-film.jpg" alt="A United Boeing 767 braking with plates raised on its wings"><figcaption>Braking: plates up on the wings, flaps down, engine covers slid back.</figcaption></figure>
+    <figure><img src="gear-up-film.jpg" alt="A Delta Boeing 737 from below, its wheels folding in"><figcaption>Wheels up. The real 737 has no doors over its main wheels, so this one has none either.</figcaption></figure>
+    <figure><img src="cargo-off-film.jpg" alt="A FedEx freighter lifting off behind a row of PAPI lights"><figcaption>FedEx takes off past Nathan's PAPI lights.</figcaption></figure>
+  </div>
+</main>
+<script src="traffic.js"></script>
+<script>
+  const W = 2045, H = 1600, RATE = 10, map = document.getElementById('map'), said = document.getElementById('said'), g = map.getContext('2d');
+  let way = 'right', time = 0, playing = true, chosen = null, last = performance.now();
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  // body and tail colours of American, United, Delta, FedEx and UPS
+  const LINES = [['#cfd4d8', '#c0132c'], ['#ffffff', '#0d46c4'], ['#ffffff', '#c8102e'], ['#ffffff', '#4d148c'], ['#ffffff', '#4a2f1a']];
+  function planes() {
+    const { frames } = TRAFFIC[way], i = Math.floor(time), k = time - i, a = frames[i], b = frames[Math.min(i + 1, frames.length - 1)];
+    return a.map((p) => { const q = b.find((o) => o[0] === p[0]) ?? p; return { id: p[0], x: p[1] + (q[1] - p[1]) * k, y: p[2] + (q[2] - p[2]) * k, a: p[3] + wrap(q[3] - p[3]) * k, up: p[4] + (q[4] - p[4]) * k, says: p[5], line: LINES[p[6]], big: p[7] / 42 }; });
+  }
+  // one aircraft from above, pointing right, 47 m long
+  const shape = new Path2D('M24 0 C22 -2.6 18 -3 15 -3 L6 -3 L-6 -22 L-10 -22 L-4 -3 L-15 -2.2 L-20 -8 L-23 -8 L-20.5 0 L-23 8 L-20 8 L-15 2.2 L-4 3 L-10 22 L-6 22 L6 3 L15 3 C18 3 22 2.6 24 0 Z');
+  function draw() {
+    const w = map.clientWidth * devicePixelRatio, h = map.clientHeight * devicePixelRatio;
+    if (map.width !== Math.round(w) || map.height !== Math.round(h)) { map.width = w; map.height = h; }
+    const s = map.width / W;
+    g.setTransform(s, 0, 0, s, 0, 0); g.clearRect(0, 0, W, H);
+    const list = planes();
+    for (const p of list) {
+      const size = (1.05 + Math.min(p.up, 160) / 260) * p.big, lift = p.up * 0.35;
+      g.save(); g.translate(p.x + lift * 0.6 + 3, p.y + lift + 4); g.rotate(p.a); g.scale(size, size); g.fillStyle = 'rgb(20 25 35 / .32)'; g.fill(shape); g.restore();
+      g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.scale(size, size);
+      g.lineWidth = 1.6; g.strokeStyle = '#1d2733'; g.fillStyle = p.line[0]; g.fill(shape); g.stroke(shape);
+      g.fillStyle = p.line[1]; g.beginPath(); g.moveTo(-9, 0); g.lineTo(-22, -3.2); g.lineTo(-22, 3.2); g.fill();
+      g.restore();
+      if (p.id === chosen) { g.beginPath(); g.arc(p.x, p.y, 38, 0, 7); g.lineWidth = 4; g.strokeStyle = '#1668c7'; g.stroke(); }
+    }
+    const c = list.find((p) => p.id === chosen);
+    const text = c ? TRAFFIC[way].words[c.says].replace(' ', ': ') : 'Ten times faster than real life.';
+    if (said.textContent !== text) said.textContent = text;
+  }
+  function loop(now) {
+    // a page left in the background must not jump far ahead, and time never runs backwards
+    if (playing) time += Math.min(0.2, Math.max(0, (now - last) / 1000)) * RATE;
+    if (time >= TRAFFIC[way].frames.length - 1) time = 0;
+    last = now; draw(); requestAnimationFrame(loop);
+  }
+  map.addEventListener('click', (e) => {
+    const r = map.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    const near = planes().map((p) => [Math.hypot(p.x - x, p.y - y), p.id]).sort((a, b) => a[0] - b[0])[0];
+    chosen = near && near[0] < 90 ? near[1] : null;
+  });
+  for (const b of document.querySelectorAll('[data-way]')) b.addEventListener('click', () => {
+    way = b.dataset.way; time = 0; chosen = null;
+    for (const x of document.querySelectorAll('[data-way]')) x.setAttribute('aria-pressed', String(x === b));
+  });
+  document.getElementById('play').addEventListener('click', (e) => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; });
+  requestAnimationFrame(loop);
+</script>
+</body>
+</html>

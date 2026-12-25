@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { atmospheric } from './atmosphere';
+import { BEAMS_GLSL, atmospheric } from './atmosphere';
 import type { Palette } from './palette';
+import { roundedPath, type P2 } from '../sim/path';
 import {
-  CHEVRON, HOLDS, RUNUPS, RUNWAYS, RUNWAY_WIDTH, STANDS, TAXIWAYS, TAXI_WIDTH, TURN_PADS, UNPAINTED, Z_LANE, taxiPath, type Runway,
+  CAR_PARKS, CHEVRON, HOLDS, ROADS, RUNUPS, RUNWAYS, RUNWAY_WIDTH, STANDS, TAXIWAYS, TAXI_WIDTH, TURN_PADS, UNPAINTED, Z_LANE, papiX, taxiPath, type Runway,
 } from '../sim/layout';
 
 /** Paint colours are looked up by index so that a palette change does not rebuild geometry. */
@@ -109,13 +110,15 @@ function runway(p: PaintBuilder, r: Runway) {
     p.glyph(name[1]!, nx, z + 5.6 * dir, 23, 9.2, dir);
     p.glyph(name[2]!, t + dir * 63, z, 19, 8.6, dir);
     // touchdown marks
-    for (const [d, bars] of [[170, 3], [470, 2], [620, 1], [770, 1]] as const) for (let b = 0; b < bars; b++) for (const s of [-1, 1]) {
-      const x = t + dir * d, c = z + s * (9.6 + b * 4.1);
+    // the aiming point starts level with the PAPI lights; touchdown marks closer than 50 m to it are left out
+    const aim = (papiX(r.id, dir) - t) * dir;
+    for (const [d, bars] of [[150, 3], [300, 3], [450, 2], [600, 1]] as const) if (Math.abs(d - aim) > 50) for (let b = 0; b < bars; b++) for (const s of [-1, 1]) {
+      const x = t + dir * d, c = z + s * (10.85 + b * 4.1);
       p.rect(Math.min(x, x + dir * 24), c - 1.35, Math.max(x, x + dir * 24), c + 1.35, Ink.White);
     }
     // aiming point
     for (const s of [-1, 1]) {
-      const x = t + dir * 310, c = z + s * 13;
+      const x = t + dir * aim, c = z + s * 14.1;
       p.rect(Math.min(x, x + dir * 52), c - 4.6, Math.max(x, x + dir * 52), c + 4.6, Ink.White);
     }
     // arrows before the threshold, as drawn
@@ -159,9 +162,29 @@ export function createMarkings(noise: THREE.Texture): Markings {
     for (const k of [-1, 1]) p.dashes(s.x + k * w, s.stopZ - 4, s.x + k * w, s.stopZ + 62, 0.25, 2.4, 1.4, Ink.Red);
     p.line([[s.x - w, s.stopZ - 6], [s.x + w, s.stopZ - 6]], 0.25, Ink.Red);
   }
-  // service road in front of the buildings
-  for (const z of [-712, -698]) p.line([[-690, z], [-100, z]], 0.22, Ink.White);
-  p.dashes(-690, -705, -100, -705, 0.18, 4, 4, Ink.White);
+  // where the ground crew's vehicles wait, beside every stand
+  for (const s of STANDS) {
+    const cargo = s.kind === 'cargo', z0 = cargo ? -675 : -670, z1 = cargo ? -630 : -601;
+    for (const [a, b, c, d] of [[43.5, z0, 62.5, z1], ...(cargo ? [[-62.5, -692, -43.5, -672]] : [[-62.5, -640, -43.5, -626]])] as const) {
+      p.line([[s.x + a!, b!], [s.x + c!, b!], [s.x + c!, d!], [s.x + a!, d!], [s.x + a!, b!]], 0.2, Ink.White);
+      for (let k = 0; k < (d! - b!) - 4; k += 9) p.line([[s.x + a!, b! + k + 4], [s.x + a! + 4, b! + k]], 0.12, Ink.White);
+    }
+  }
+  // service road in front of the buildings, with a zebra at every walkway
+  for (const z of [-712, -698.5]) p.line([[-700, z], [700, z]], 0.22, Ink.White);
+  p.dashes(-700, -705.2, 700, -705.2, 0.18, 4, 4, Ink.White);
+  for (const s of STANDS) if (s.kind === 'passenger') for (let k = 0; k < 6; k++) p.rect(s.x - 44 + k * 1.3, -711, s.x - 43.4 + k * 1.3, -699.5, Ink.White);
+  // public roads and car parks
+  for (const r of ROADS) {
+    const path = roundedPath(r.corners), off = (d: number) => path.map((q, i): P2 => { const a = path[Math.max(0, i - 1)]!, b = path[Math.min(path.length - 1, i + 1)]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [q[0] - ((b[1] - a[1]) / l) * d, q[1] + ((b[0] - a[0]) / l) * d]; });
+    for (const e of [-1, 1]) p.line(off(e * (r.width / 2 - 0.6)), 0.16, Ink.White);
+    let on = true, left = 3;
+    for (let i = 1; i < path.length; i++) { // dashes along the middle
+      let [x, z] = path[i - 1]!; const [ex, ez] = path[i]!; let l = Math.hypot(ex - x, ez - z); const ux = (ex - x) / l, uz = (ez - z) / l;
+      while (l > 0) { const t = Math.min(l, left); if (on) p.line([[x, z], [x + ux * t, z + uz * t]], 0.16, Ink.White); x += ux * t; z += uz * t; l -= t; left -= t; if (left <= 0) { on = !on; left = on ? 3 : 6; } }
+    }
+  }
+  for (const [x0, z0, x1, z1] of CAR_PARKS) for (let z = z0; z < z1 - 8; z += 16.2) for (let x = x0; x <= x1; x += 2.7) p.line([[x, z], [x, z + 10.4]], 0.1, Ink.White);
   for (const h of HOLDS) {
     const c = Math.cos(h.a), s = Math.sin(h.a);
     const half = TAXI_WIDTH / 2 - 1.5;
@@ -203,6 +226,7 @@ varying vec3 vInk; varying vec3 vGly; varying vec2 vW; varying float vCov;`)
    vInk = uInk[k]; vGly = vec3(aGlyph, step(0.0, aGlyph.x)); vW = transformed.xz; }`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
+${BEAMS_GLSL}
 uniform sampler2D uGlyphs, uNoise; uniform float uWet; varying vec3 vInk; varying vec3 vGly; varying vec2 vW; varying float vCov;`)
       .replace('#include <map_fragment>', `
   float a = vCov;
@@ -212,6 +236,7 @@ uniform sampler2D uGlyphs, uNoise; uniform float uWet; varying vec3 vInk; varyin
   a *= mix(0.52, 0.97, wear);
   diffuseColor = vec4(vInk * (0.84 + 0.3 * n1.y), a);
   diffuseColor.rgb *= mix(1.0, 0.82, uWet);`)
+      .replace('#include <lights_fragment_end>', 'if (uBeamOn > 0.5) irradiance += uFloodColor * vec3(1.0, 1.08, 1.25) * beams(vW);\n#include <lights_fragment_end>')
       // paint always faces up, whichever way its outline was drawn
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
   }, 'paint');
