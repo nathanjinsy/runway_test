@@ -188,7 +188,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   const frame = (pts: Pt[], side: number) => {
     path(g, pts, side); g.fillStyle = '#090b0f'; g.fill();
     g.strokeStyle = '#33373d'; g.lineWidth = 7; g.lineJoin = 'round'; g.stroke();
-    path(o, pts, side); o.fillStyle = 'rgb(18,8,0)'; o.fill();
+    path(o, pts, side); o.fillStyle = 'rgb(3,8,0)'; o.fill(); // pilots keep it dark at night, to see out
     path(k, pts, side); k.fillStyle = 'rgb(104,104,104)'; k.fill(); k.strokeStyle = 'rgb(84,84,84)'; k.lineWidth = 6; k.stroke();
   };
   const byAngle = (pts: readonly (readonly [number, number])[]): Pt[] => pts.map(([s, a]) => {

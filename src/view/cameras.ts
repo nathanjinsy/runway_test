@@ -71,7 +71,7 @@ export class Cameras {
     this.onCut(soft);
     this.mode = mode;
     if (mode === 'auto') { const c = this.director.skip() ?? this.director.now; this.show(c); return; }
-    if (mode === 'fixed') return;
+    if (mode === 'fixed') { this.leave(); return; }
     this.angle = again ? this.angle + 1 : 0;
     if (mode === 'sketch') this.sketch(); else this.show({ kind: mode, plane: this.suits(mode, plane), angle: this.angle });
   }

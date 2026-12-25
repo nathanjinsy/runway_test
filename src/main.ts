@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { Player } from './film/player';
+import { HOT_AIR, SCENES, filmSeconds } from './film/scenes';
 import { SHOTS, type Shot } from './film/shots';
+import { Studio } from './film/studio';
 import { Bar, type BarActions } from './ui/bar';
 import { BRAND, Tags, planeAt } from './ui/tags';
 import { setPaintSharpness } from './aircraft/livery';
@@ -79,6 +82,8 @@ async function start() {
     world, pipe, camera, renderer, resize, THREE,
     /** Changes the light only. */
     async time(name: TimeName) { await world.ready(name); setLight(name); },
+    /** The finished film: its scenes, and somebody to play them. */
+    film: { scenes: [...SCENES, HOT_AIR], seconds: filmSeconds(), player: () => new Player(world, pipe, camera, canvas, (name) => api.time(name)) },
     /** Starts traffic for pictures and speed checks; the caller moves time itself. */
     traffic(options: TrafficOptions) {
       const view = new TrafficView(world, new Traffic({ fleet: FLEET, ...options }));
@@ -108,8 +113,8 @@ async function start() {
 
     // --- the old picture fades out over the new one
     const old = $<HTMLCanvasElement>('#old'), paper = old.getContext('2d')!;
-    const dissolve = (seconds: number) => {
-      old.width = Math.max(1, canvas.width >> 1); old.height = Math.max(1, canvas.height >> 1);
+    const dissolve = (seconds: number, part = 0.5) => {
+      old.width = Math.max(1, Math.round(canvas.width * part)); old.height = Math.max(1, Math.round(canvas.height * part));
       pipe.live(camera); paper.drawImage(canvas, 0, 0, old.width, old.height);
       old.style.transition = 'none'; old.style.opacity = '1'; fading = seconds;
     };
@@ -135,7 +140,7 @@ async function start() {
       const next = mean > 1 / 31 ? Math.max(0.75, scale - 0.07) : mean < 1 / 38 ? Math.min(1, scale + 0.05) : scale;
       if (Math.abs(next - scale) > 0.01) { scale = next; fit(); }
     };
-    addEventListener('resize', () => { fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); });
+    addEventListener('resize', () => { if (studio.busy) return; fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); });
     fit();
     setLight(time); pipe.cut();
 
@@ -150,7 +155,13 @@ async function start() {
       wind: (d) => sim.setWind(d), names: () => { names = !names; },
       rate: (r) => { if (r === 0) paused = !paused; else { rate = r; paused = false; } },
       arrival: () => sim.requestArrival(), departure: () => sim.requestDeparture(), hangar: () => sim.requestHangar(), wide: () => sim.requestWide(),
+      photo: () => { void studio.photo(); }, film: () => studio.ask(),
     };
+    const studio = new Studio({
+      world, pipe, camera, canvas, view, cameras, resize, freeze: () => dissolve(0.6, 1),
+      begin: () => cancelAnimationFrame(raf), end: () => { fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); dissolve(0.6); pipe.cut(); last = performance.now(); raf = requestAnimationFrame(loop); },
+    }, $('#studio'));
+    addEventListener('beforeunload', (e) => { if (studio.busy) e.preventDefault(); });
     const bar = new Bar($('#bar'), does), tags = new Tags($('#tags'), world.planes.length, (p) => cameras.set('follow', p));
     $('#bar').hidden = false;
     const landing = () => { const p = cameras.kind === 'pilot' ? cameras.plane : null; return p?.phase === 'approach' ? p : null; };
@@ -158,10 +169,12 @@ async function start() {
     const KEYS: Record<string, () => void> = {
       l: () => { if (!nextLanding()) { waiting = true; sim.requestArrival(); } }, f: () => { const l = cameras.worth(), i = l.indexOf(cameras.plane!); if (l.length) cameras.follow(l[(i + 1) % l.length]!); }, p: () => does.mode(cameras.mode === 'pilot' ? 'follow' : 'pilot'),
       w: () => does.wind(-(sim.turningTo ?? sim.dir) as Dir), a: does.arrival, d: does.departure, h: does.hangar, b: does.wide, n: does.names, s: () => does.time(ORDER[(ORDER.indexOf(time) + 1) % ORDER.length]!),
-      t: () => does.rate(rate === 1 ? 2 : rate === 2 ? 4 : 1), ' ': () => does.rate(0), arrowleft: () => does.step(-1), arrowright: () => does.step(1), c: () => { hidden = !hidden; stir(); },
+      t: () => does.rate(rate === 1 ? 2 : rate === 2 ? 4 : 1), ' ': () => does.rate(0), arrowleft: () => does.step(-1), arrowright: () => does.step(1), c: () => { hidden = !hidden; stir(); }, o: does.photo, r: does.film,
     };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === 'Escape') { studio.escape(); return; }
+      if (studio.busy) return;
       const key = e.key.toLowerCase(), m = MODES[Number(e.key) - 1], q = landing();
       if ((key === 'arrowup' || key === 'arrowdown') && q) { q.nudge = key === 'arrowup' ? 1 : -1; e.preventDefault(); return; }
       const run = m ? () => does.mode(m) : KEYS[key];
@@ -229,7 +242,7 @@ async function start() {
     raf = requestAnimationFrame(loop);
     // the other skies follow once the picture runs, one after the other
     setTimeout(async () => { for (const t of ORDER) await world.ready(t).catch(() => {}); }, 2500);
-    Object.assign(api, { live: { sim, view, cameras, light, get time() { return time; } } });
+    Object.assign(api, { live: { sim, view, cameras, light, studio, get time() { return time; } } });
   }
 }
 

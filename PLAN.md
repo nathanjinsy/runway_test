@@ -99,7 +99,7 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 
 - **Planes**: Airbus A321neo, Boeing 737-800, Boeing 787-8, Boeing 767-300ER and 767-300F freighter, in the paint of real airlines. Moving gear, flaps, spoilers, rudder, elevators, fans and lights. My search found no free airliner model with a clear licence and moving gear and flaps. A bought model can replace mine later through the same interface.
 - **Cameras** (built in step 5): Auto (a director), Map (straight down), Air (free), Tower, Runway, Gate, Follow, Pilot, Window.
-- **Controls** (built in step 5): landing, take-off, hangar, 787, direction of traffic, aircraft to follow, pause/1×/2×/4×, day/sunset/dusk/night, names. A small card shows flight, phase, speed in knots and height in feet. Still to come in step 6: take a photo, record a film.
+- **Controls** (built in step 5): landing, take-off, hangar, 787, direction of traffic, aircraft to follow, pause/1×/2×/4×, day/sunset/dusk/night, names. A small card shows flight, phase, speed in knots and height in feet. Photo and film (built in step 6): saved in the Downloads folder.
 - **Not included**: sound, flying the plane yourself.
 
 ## Technology and performance
@@ -121,7 +121,9 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 | `src/sim/crew.ts`, `tug.ts` | Ground crews, jet bridges and tugs |
 | `src/world/*.ts` | Materials, sky and light, ground, markings, buildings, vehicles, signs, countryside, road traffic |
 | `src/aircraft/*.ts` | Measurements of each type, plane geometry, liveries, moving parts |
-| `src/film/*.ts` | High-quality frame rendering, photo and MP4 export |
+| `src/film/recorder.ts`, `studio.ts` | One film frame or photo in full quality; MP4 export; the Photo and Film buttons |
+| `src/film/scenes.ts`, `player.ts` | The scenes of the finished film, and playing them frame by frame |
+| `src/world/heat.ts` | Hot air behind the engines |
 | `src/world/flood.ts`, `night.ts`, `smoke.ts`, `trails.ts` | Light of the lamps, lights of towns and cars, tyre smoke and spray, contrails |
 | `src/view/director.ts`, `spots.ts`, `cameras.ts` | What the automatic camera shows, where cameras stand, how they move |
 | `src/view/*.ts`, `src/ui/*`, `src/main.ts`, `index.html` | Picture, effects, control bar, labels, startup |
@@ -216,9 +218,10 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 ## D. Picture quality, film
 
 - Each frame is the average of 32 to 64 renders with tiny shifts in time, lens position, sun position and pixel position. This gives motion blur, depth of field, soft shadows and clean edges together.
-- Contact shading and heat shimmer are added on top.
-- `src/film/shots.ts` lists the shots: camera, seed, start time, length, time of day.
-- Output is 1080p MP4 at 30 frames per second. If the video encoder fails, frames are saved as PNG files.
+- The shutter is open for 1/60 s of every 1/30 s, as in a film camera. Aircraft, camera, fans, wheels and lamps all move during that time.
+- Contact shading comes from averaging many directions of the sky. Heat shimmer bends each render before it is added.
+- `src/film/scenes.ts` lists the scenes of the finished film: traffic seed, the moment, length, light, and what the camera does. `shots.ts` keeps the still views of step 1.
+- Output is 1080p MP4 at 30 frames per second. The finished film is made from saved frames (`.cache/film/`), so it can be stopped, continued and cut again without drawing everything anew.
 
 ## E. Steps and when each is done
 
@@ -243,8 +246,9 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 | 2b | Done. PAPI lights like real ones, at Nathan's request, before step 3; see `review/papi/index.html` |
 | 3 | Done; see `review/step3/index.html` |
 | 4 | Done and approved; see `review/step4/index.html` |
-| 5 | Done; see `review/step5/index.html`. Waiting for approval |
-| 6 and 7 | Not started. Step 6 is next |
+| 5 | Done; see `review/step5/index.html` |
+| 6 | Done and approved; see `review/step6/index.html` |
+| 7 | In progress |
 
 Measured in step 1 on this PC (Intel UHD 620, 1920 × 1080, 5 aircraft):
 
@@ -319,9 +323,22 @@ Results of step 5:
 - Checks: all 45 tests pass; every button, key and mouse action works; every camera was checked in every light, 52 combinations.
 - Live speed with 8 aircraft and automatic resolution: 30 to 60 fps in the first measurement. In the last one the PC ran on battery with its processor held at about 40%: 27 to 42 fps, and the start took 13 to 27 seconds (the loading part took about 6 seconds earlier the same day). At a fixed 1920 x 1080 on battery at sunset: 19 to 30 fps. To be measured again with the charger connected.
 
+Results of step 6:
+
+- **The finished film** (`review/step6/film.mp4`, 73 seconds, 1080p): one day, four flights. American lands and goes to its gate by day, Delta leaves at sunset, the wind turns, UPS lands at dusk, United leaves at night. So there is a landing and a take-off in each direction.
+- **It begins with Nathan's drawing.** The photo of the drawing lies on the ground of the 3D world. The matched points of step 2 bend its lines onto the taxiways; then it fades, and the camera flies down.
+- **Moon**: the camera of the last flight stands at the one place from which the aircraft crosses the full moon. A test checks this.
+- **Film button** (key R): films what any camera shows, for 5 to 30 seconds, also with the automatic director. It can be stopped early. **Photo button** (key O): 3840 x 2160 pixels. Both use the full film quality and save to the Downloads folder.
+- **Heat shimmer** behind running engines, live and on film. The shift is an angle of up to 1.5 thousandths of a radian; nothing in front of the hot air is bent.
+- The graphics chip gets its work in small portions. Before, a full-size photo could stop the page.
+- Corrected on the way: puddles looked like blocks from the air; people behind the terminal glass looked like bottles; cockpit windows glowed at night, which pilots avoid; a faint sun stood in the dusk sky; lamps mirrored on wet ground were speckled.
+- `npm run film` with `sheet`, `still`, `frames`, `cut` and `check` makes the film again (`scripts/render-film.mjs`).
+- Rendering: 2,187 pictures of 32 renders each, 0.8 to 1.4 seconds per picture, 43 minutes in all on this PC with the charger connected.
+- Checks: every picture of the film was decoded and compared with its frame. None is missing, damaged or in the wrong place; the average difference is 0.9 of 255. No brightness jumps within scenes. All 61 tests pass, 16 of them new. Every button and key works, and all cameras were checked again in all lights.
+- Live speed with 8 aircraft, automatic resolution and the charger connected: 40 to 60 fps by day, 31 to 57 at sunset, 33 to 55 at night. The gate is the slowest view.
+
 To do in later steps:
 
-- Step 6: heat shimmer behind the engines, photo and film export.
 - Step 7: speed of the gate at sunset (sun, lamps and reflections together), start-up time, `README.md`.
 
 After each step I update `PLAN.md` and show pictures of the result.

@@ -6,6 +6,7 @@ import { cityGlow, createCountry } from './country';
 import { bakeFlood, streetLamps } from './flood';
 import { MovingLights, townLights } from './night';
 import { Smoke } from './smoke';
+import { Heat } from './heat';
 import { Vapour, contrails } from './trails';
 import { Life, parkCars } from './life';
 import { createGrass } from './grass';
@@ -70,8 +71,8 @@ export interface World {
   hide(i: number): void;
   /** Puts all aircraft but the first at the gates, nose towards the terminal. */
   parkSpares(): void;
-  /** Thinnest a painted line may look, in pixels. `bold` keeps far lines at full strength, as on the drawing. */
-  setLineWeight(px: number, bold?: boolean): void;
+  /** Thinnest a painted line may look, in pixels. `bold`, from 0 to 1, keeps far lines at full strength, as on the drawing. */
+  setLineWeight(px: number, bold?: number | boolean): void;
   update(dt: number): void;
 }
 
@@ -91,7 +92,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
   streetLamps(buildings.solids);
   buildings.finish();
   bakeFlood();
-  const town = townLights(country.lamps), moving = new MovingLights(), smoke = new Smoke(ground.noise), vapour = new Vapour(), sky = atmosphere.dome.material.uniforms;
+  const town = townLights(country.lamps), moving = new MovingLights(), smoke = new Smoke(ground.noise), vapour = new Vapour(), heat = new Heat(ground.noise), sky = atmosphere.dome.material.uniforms;
   const high = contrails(sky.uSky as { value: THREE.Texture | null }, { uK: sky.uK!, uV: sky.uV!, uTurn: sky.uTurn! });
   const hills = createHills(), grass = createGrass(ground.uniforms);
   const tugs = createTugs(ALL_STANDS.length, PLANE_SCALE);
@@ -164,7 +165,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
   buildings.group.traverse((o) => { if (o instanceof THREE.Mesh && o.castShadow) still.push(o); });
   lights.group.traverse((o) => { if (o.userData.fixture) fixtures.push(o); });
   stage = {
-    scene, atmosphere, ground, still,
+    scene, atmosphere, ground, still, heat,
     notReflected: [ground.mesh, marks.mesh, atmosphere.dome, trees.mesh, trees.shadows, hills, country.group, parked.group, cars.group, grass.mesh, town.points, moving.group, smoke.mesh, vapour.mesh, high.group],
     small: [fleet.group, tugs.group],
     pixelScaled: [marks.uniforms, lights.uniforms, town.uniforms, moving.uniforms, ...made.map((c) => c.lamps)],
@@ -242,7 +243,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
       planes.forEach((p, i) => { p.speed = 0; world.setModel(i, 'a321', 'american'); if (i > 0) { if (gates[i - 1]) parkAt(world, i, gates[i - 1]!.x, gates[i - 1]!.stopZ); else world.hide(i); } });
     },
     hide(i) { planes[i]!.craft.root.visible = false; if (i < 8) { ks[i]!.set(0, 0, 0); shared.uBeamK.value[i]!.set(0, 0, 0); } },
-    setLineWeight(px, bold = false) { marks.uniforms.uMinPx!.value = px; marks.uniforms.uFade!.value = bold ? 0.04 : 0.32; },
+    setLineWeight(px, bold = 0) { marks.uniforms.uMinPx!.value = px; marks.uniforms.uFade!.value = 0.32 - 0.28 * Number(bold); },
     setWind(dir) { wind = dir; },
     update(dt) {
       clock += dt; shared.uTime.value = clock; field.update(dt, wind); high.update(clock);

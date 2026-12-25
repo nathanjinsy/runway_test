@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport demo, step 6: the film</title>
+<style>
+  :root { --ink: #22262b; --soft: #5d656e; --line: #d9d5c8; --paper: #f7f5ee; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 40px clamp(16px, 3vw, 48px) 80px; }
+  h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 24px; margin: 64px 0 6px; }
+  p { max-width: 70ch; margin: 0 0 18px; }
+  .soft { color: var(--soft); }
+  img, video { display: block; width: 100%; height: auto; border-radius: 6px; background: #16181b; }
+  figure { margin: 0; }
+  figcaption { color: var(--soft); font-size: 15px; margin-top: 8px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 20px; }
+  .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 14px; }
+  .scenes { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; max-width: 80ch; }
+  .scenes dt { margin: 0; }
+  .scenes button { font: 600 15px/1.5 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; border: 0; border-radius: 4px; background: #16181b; color: #ffc61a; padding: 1px 10px; cursor: pointer; }
+  .scenes button:hover { background: #33373d; }
+  button:focus-visible, video:focus-visible { outline: 3px solid #8fb8e8; outline-offset: 2px; }
+  .scenes dd { margin: 0; }
+  kbd { font: 600 14px "Segoe UI", system-ui, sans-serif; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff; padding: 1px 8px; }
+  ul { max-width: 72ch; padding-left: 1.2em; margin: 0; } li { margin: 0 0 8px; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } .four { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>One day at the airport</h1>
+  <p class="soft">The finished film. It begins with Nathan’s drawing, and follows four flights from day to night. There is no sound.</p>
+  <figure><video id="film" src="film.mp4" poster="poster.jpg" width="1920" height="1080" controls playsinline preload="metadata" aria-label="The finished film, 73 seconds"></video><figcaption>73 seconds, 1920 × 1080. Best in full screen.</figcaption></figure>
+
+  <h2>What happens</h2>
+  <p>Press a time to jump there.</p>
+  <dl class="scenes">
+    <dt><button data-t="0">0:00</button></dt><dd>Nathan’s drawing turns into the airport.</dd>
+    <dt><button data-t="8.8">0:09</button></dt><dd>Day, traffic from left to right: American lands, rolls to gate 5, and the jet bridge comes to the door.</dd>
+    <dt><button data-t="23.9">0:24</button></dt><dd>Sunset: a tug pushes Delta back. The roll along the runway, seen by a passenger, and then the take-off.</dd>
+    <dt><button data-t="40.2">0:40</button></dt><dd>Dusk. The wind has turned, and traffic runs from right to left: UPS on its way in, from the cockpit and then from below.</dd>
+    <dt><button data-t="52.9">0:53</button></dt><dd>Night: United leaves gate 1, takes off, and flies across the full moon.</dd>
+    <dt><button data-t="67.7">1:08</button></dt><dd>Good night.</dd>
+  </dl>
+
+  <h2>From the drawing to the airport</h2>
+  <p>The pencil lines bend until they lie exactly on the real taxiways. Then the drawing fades, and the camera flies down.</p>
+  <div class="four">
+    <figure><img src="map-1.jpg" width="960" height="540" alt="Nathan’s coloured pencil drawing"></figure>
+    <figure><img src="map-2.jpg" width="960" height="540" alt="The drawing with the airport showing through"></figure>
+    <figure><img src="map-3.jpg" width="960" height="540" alt="The airport from straight above, with a trace of the drawing"></figure>
+    <figure><img src="map-4.jpg" width="960" height="540" alt="The airport from the air"></figure>
+  </div>
+
+  <h2>Pictures from the film</h2>
+  <div class="pair">
+    <figure><img src="touchdown.jpg" width="1600" height="900" alt="An American A321neo touches down, with smoke behind the wheels"><figcaption>American 205 touches down on runway 09C.</figcaption></figure>
+    <figure><img src="gate.jpg" width="1600" height="900" alt="The American aircraft rolls to gate 5 in front of the terminal"><figcaption>The same aircraft at gate 5.</figcaption></figure>
+    <figure><img src="window.jpg" width="1600" height="900" alt="The wing, the control tower and the terminal through a cabin window"><figcaption>Delta 206 rolls for take-off. The terminal passes by.</figcaption></figure>
+    <figure><img src="take-off.jpg" width="1600" height="900" alt="A Delta 767 lifts off at sunset"><figcaption>And lifts off, right beside the camera.</figcaption></figure>
+    <figure><img src="pilot.jpg" width="1600" height="900" alt="The lit runway from the cockpit at dusk, with two white and two red PAPI lamps on each side"><figcaption>UPS 205 on its way in. Two white and two red lamps: just right.</figcaption></figure>
+    <figure><img src="overhead.jpg" width="1600" height="900" alt="A UPS 767 flies in over the camera towards the runway"><figcaption>It comes in over the camera.</figcaption></figure>
+    <figure><img src="night.jpg" width="1600" height="900" alt="A United 737 lifts its nose at night"><figcaption>United 207 lifts its nose.</figcaption></figure>
+    <figure><img src="moon.jpg" width="1600" height="900" alt="The United aircraft in front of the full moon"><figcaption>There is one place on the ground from which it crosses the moon. The camera stands there.</figcaption></figure>
+  </div>
+
+  <h2>Make your own</h2>
+  <p>Run <kbd>npm start</kbd>, move the mouse, and find a view you like. The two new buttons are at the right end of the bar.</p>
+  <ul>
+    <li><kbd>O</kbd> or <b>Photo</b> takes a picture of 3840 × 2160 pixels in full quality. It takes 10 to 20 seconds.</li>
+    <li><kbd>R</kbd> or <b>Film</b> films what the camera sees for 5, 10, 20 or 30 seconds. This works with every camera, also with Auto. It is slow, because every picture is drawn 32 times: 10 seconds of film take about 6 minutes. You can stop at any time and keep what is there.</li>
+    <li>Both are saved in the Downloads folder.</li>
+  </ul>
+  <div class="pair" style="margin-top: 24px">
+    <figure><img src="photo.jpg" width="1600" height="900" alt="A Delta 737 is pushed back at sunset"><figcaption>A photo taken with the button.</figcaption></figure>
+    <figure><img src="button.jpg" width="1280" height="720" alt="The demo with the question how long the film should be"><figcaption>The Film button asks how long the film should be.</figcaption></figure>
+  </div>
+
+  <h2>For Nathan: like in real life</h2>
+  <figure style="max-width: 960px"><video src="hot-air.mp4" poster="hot-air.jpg" width="960" height="540" controls muted loop playsinline preload="metadata" aria-label="Hot air behind the engines makes the picture tremble"></video><figcaption>Hot air behind the engines bends the light, so everything behind it trembles: here FedEx’s own name.</figcaption></figure>
+  <ul style="margin-top: 20px">
+    <li>The shimmer is an angle, as in real life: through a long lens you see it well, in a wide view hardly at all.</li>
+    <li>Pilots keep the cockpit dark at night, so that they can see out. Its windows no longer glow.</li>
+    <li>By day traffic runs to the right, on runways 09. After the wind has turned it runs to the left, on runways 27.</li>
+  </ul>
+</main>
+<script>
+  const film = document.querySelector('#film');
+  document.querySelector('.scenes').addEventListener('click', (e) => { const t = e.target.dataset?.t; if (t === undefined) return; film.currentTime = Number(t); film.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); film.play(); });
+</script>
+</body>
+</html>

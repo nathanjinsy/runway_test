@@ -255,8 +255,8 @@ export async function createGround(renderer: THREE.WebGLRenderer, base: string):
           float smoothK = 1.0 - smoothstep(0.12, 0.75, roughnessFactor);
           float spread = 0.004 + 0.09 * roughnessFactor;
           vec4 rf = vec4(0.0); float tw = 0.0;
-          float j = fract(sin(dot(gl_FragCoord.xy + uJitter * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
-          for (int i = 0; i < 6; i++) { float o = (float(i) + j) / 6.0 - 0.35; float w = exp(-3.0 * o * o); rf += w * texture2D(uRefl, suv + gs.n * vec2(0.05, 0.02) + vec2(0.0, o * spread)); tw += w; }
+          float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453 + uJitter); // on film the renders of one frame share out the way evenly
+          for (int i = 0; i < 6; i++) { float o = (float(i) + j) / 6.0 - 0.35; float w = exp(-3.0 * o * o); rf += w * min(texture2D(uRefl, suv + gs.n * vec2(0.05, 0.02) + vec2(0.0, o * spread)), vec4(14.0)); tw += w; } // a lamp must not outshine everything
           rf /= tw;
           radiance = mix(radiance, rf.rgb, clamp(rf.a, 0.0, 1.0) * smoothK);
           radiance += rf.rgb * (1.0 - clamp(rf.a, 0.0, 1.0)) * smoothK;
@@ -407,7 +407,10 @@ vec3 hazeVec0 = vW - cameraPosition;
     // damp pavement after rain
     if (uWet > 0.0) {
       vec4 N3 = noiS(wr, 1.0 / 6.3);
-      float low = smoothstep(0.50, 0.60, N1b.x * 0.30 + N2.z * 0.40 + N3.x * 0.24 + N0.z * 0.08);
+      // puddles: at an angle to the slabs and bent, so that no grid shows; their edges melt together in the distance
+      vec2 wb = vec2(w.x * 0.91 + w.y * 0.41, w.y * 0.91 - w.x * 0.41) + (N3.xy - 0.5) * 6.0 + (N1b.yw - 0.5) * 34.0;
+      float soft = 0.17 * smoothstep(0.12, 1.2, px);
+      float low = smoothstep(0.50 - soft, 0.60 + soft, N1b.x * 0.30 + noiS(wb, 1.0 / 27.0).z * 0.40 + N3.x * 0.22 + N0.z * 0.10);
       puddle = low * uWet;
       p.col *= mix(1.0, 0.74, uWet) * mix(1.0, 0.72, puddle);
       float grit = 0.55 + 0.9 * N3.w;

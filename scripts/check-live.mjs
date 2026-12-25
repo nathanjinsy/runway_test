@@ -1,6 +1,7 @@
 // Runs the real page the way a viewer would. Parts can run side by side, except for the speed, which needs the PC to itself:
-// node scripts/check-live.mjs controls | cameras | speed [--fixed] [--seconds=3] [--time=day] [--modes=auto,air]
+// node scripts/check-live.mjs controls | studio | cameras | speed [--fixed] [--seconds=3] [--time=day] [--modes=auto,air]
 //   controls  presses every button and key, drags, clicks an aircraft, resizes, pauses
+//   studio    takes photos and makes short films with the buttons, and looks into the files
 //   cameras   shows every camera at every time of day and checks what is in the picture
 //   speed     measures the frame rate in a visible window on the real graphics chip
 import path from 'node:path';
@@ -28,6 +29,36 @@ try {
   await page.goto(`${server.resolvedUrls.local[0]}?seed=4&time=${opt('time', 'day')}${speed && !args.includes('--fixed') ? '' : '&fixed'}`);
   await page.waitForFunction('window.demo?.live', null, { timeout: 60000 });
   await rest(800);
+
+  if (part === 'studio') {
+    const S = path.join(root, 'shots'), full = args.includes('--full');
+    const save = async (press, name) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 150000 }), press()]); const f = path.join(S, name); await d.saveAs(f); return { file: f, name: d.suggestedFilename() }; };
+    const ready = () => page.waitForFunction('!window.demo.live.studio.busy', null, { timeout: 60000 }), panel = () => page.locator('#studio').innerText();
+    /** Opens a saved film in the page: its length, size, and how bright and how different its pictures are. */
+    const look = async (f) => { const { readFile } = await import('node:fs/promises'); return page.evaluate(async (b64) => {
+      const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(await (await fetch(`data:video/mp4;base64,${b64}`)).blob()); await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('the film does not play')); });
+      const c = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true }), at = async (t) => { v.currentTime = t; await new Promise((ok) => { v.onseeked = ok; }); c.drawImage(v, 0, 0, 32, 18); return [...c.getImageData(0, 0, 32, 18).data]; }, a = await at(0.02), b = await at(v.duration - 0.05);
+      return { seconds: v.duration, w: v.videoWidth, h: v.videoHeight, light: a.reduce((n, x, i) => n + (i % 4 < 3 ? x : 0), 0) / (32 * 18 * 3), change: a.reduce((n, x, i) => n + Math.abs(x - b[i]), 0) / a.length }; }, (await readFile(f)).toString('base64')); };
+    if (!full) await page.evaluate(() => { window.demo.live.studio.test = { photo: [960, 540], film: [640, 360], samples: 3 }; });
+    await page.mouse.move(640, 640);
+    for (const cam of full ? ['Follow'] : ['Runway', 'Pilot', 'Map']) {
+      await page.mouse.move(640, 650); await button(cam).click(); await rest(500); const t0 = Date.now(), before = await state(), r = await save(() => button('Photo').click(), `studio-${cam}.jpg`); await ready(); const after = await state();
+      const size = await page.evaluate(async () => { const b = await createImageBitmap(window.demo.live.studio.last.blob); return [b.width, b.height, window.demo.live.studio.last.blob.size]; });
+      check(/^Airport photo \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.jpg$/.test(r.name) && size[0] === (full ? 3840 : 960) && size[2] > 20000, `photo from ${cam}: ${r.name}, ${size[0]} x ${size[1]}, ${Math.round(size[2] / 1000)} kB, ${((Date.now() - t0) / 1000).toFixed(1)} s; ${await panel()}`);
+      check(after.sim - before.sim < 1.5 && after.kind === before.kind, `the airport waited: ${(after.sim - before.sim).toFixed(2)} s`); await rest(500); const c0 = await state(); await rest(600); check((await state()).sim > c0.sim, 'and goes on');
+    }
+    if (!full) {
+      await page.mouse.move(640, 650); await button('Follow').click(); await page.keyboard.press('r'); check((await panel()).includes('10 seconds'), `the question: ${(await panel()).replace(/\n+/g, ' | ')}`); await page.screenshot({ path: path.join(S, 'page-film-ask.png') });
+      await page.keyboard.press('Escape'); check(await page.locator('#studio').isHidden(), 'Escape closes the question');
+      // a whole film
+      await page.mouse.move(640, 655); await button('Film').click(); const s0 = await state(), f = await save(() => button('5 seconds').click(), 'studio-film.mp4'); await ready(); const s1 = await state(), v = await look(f.file);
+      check(/^Airport film .*\.mp4$/.test(f.name) && Math.abs(v.seconds - 5) < 0.05 && v.w === 640 && v.h === 360, `film: ${f.name}, ${v.seconds.toFixed(2)} s, ${v.w} x ${v.h}; ${await panel()}`); check(v.light > 12 && v.change > 1, `its pictures: brightness ${v.light.toFixed(0)}, change ${v.change.toFixed(1)}`); check(Math.abs(s1.sim - s0.sim - 5) < 1.2, `time in the film: ${(s1.sim - s0.sim).toFixed(1)} s`);
+      // stopped early, with director cuts, and nothing else reacts meanwhile
+      await page.mouse.move(640, 655); await button('Auto').click(); await button('Film').click(); const half = save(() => button('30 seconds').click(), 'studio-short.mp4'); await page.waitForFunction('document.body.classList.contains("filming")'); await rest(2500); await page.keyboard.press('9'); await page.mouse.click(300, 300); check((await state()).mode === 'auto', 'keys and clicks wait'); await page.screenshot({ path: path.join(S, 'page-film-busy.png') }); console.log('     ' + (await panel()).replace(/\n+/g, ' | ')); await page.keyboard.press('Escape'); const h = await half; await ready(); const vh = await look(h.file); check(vh.seconds > 0.3 && vh.seconds < 29 && vh.light > 12, `stopped early: ${vh.seconds.toFixed(1)} s`);
+      await page.mouse.move(640, 655); await button('Film').click(); await button('5 seconds').click(); await page.waitForFunction('document.body.classList.contains("filming")'); await button('Throw it away').click(); await ready(); check((await panel()).includes('thrown away'), 'thrown away');
+      await rest(400); check(await page.evaluate(() => window.demo.renderer.domElement.width === innerWidth && getComputedStyle(document.querySelector('#bar')).visibility === 'visible'), 'the live picture is back');
+    }
+  }
 
   if (part === 'controls') {
     await page.mouse.move(640, 640);

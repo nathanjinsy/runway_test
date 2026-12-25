@@ -315,7 +315,7 @@ export class Atmosphere {
     u.uGain!.value = time.skyGain;
     u.uTurn!.value = turn;
     u.uV!.value.set(m.fullHeight, m.rows);
-    u.uDisc!.value.copy(shared.uSunColor.value).multiplyScalar(time.sky === 'night' ? 0 : time.sunHeight > 20 ? 90 : 26);
+    u.uDisc!.value.copy(shared.uSunColor.value).multiplyScalar(!time.shadows ? 0 : time.sunHeight > 20 ? 90 : 26); // at dusk the sun has set; at night the moon is drawn instead
     u.uMoon!.value = time.sky === 'night' ? 1.0 : 0;
     shared.uHaze.value?.dispose();
     shared.uHaze.value = this.hazeStrip(raw, m);

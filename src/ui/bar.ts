@@ -7,6 +7,7 @@ export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind h
 export interface BarActions {
   mode(m: Mode): void; step(way: 1 | -1): void; time(t: TimeName): void; wind(d: Dir): void; rate(r: number): void; names(): void;
   arrival(): void; departure(): void; hangar(): void; wide(): void;
+  photo(): void; film(): void;
 }
 
 const icon = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -29,6 +30,8 @@ const ICONS: Record<string, string> = {
   hangar: '<path d="M3 20v-9c3-4 6-6 9-6s6 2 9 6v9M7 20v-7h10v7M7 16.500h10"/>',
   left: '<path d="M21 12H4M10 6l-6 6 6 6"/>',
   right: '<path d="M3 12h17M14 6l6 6-6 6"/>',
+  photo: '<path d="M3 8h4l1.500-2.500h7L17 8h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>',
+  film: '<path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9.700h4M4 14.300h4M16 9.700h4M16 14.300h4"/>',
   names: '<path d="M4 5h16v10h-9l-4 4v-4H4zM8 9h8M8 12h5"/>',
 };
 const CAMERAS: readonly [Mode, string, string][] = [
@@ -68,6 +71,7 @@ export class Bar {
       group('Light', ...TIMES.map(([t, label]) => press(button(label, `${label} light`, 'S', () => on.time(t), t), (s) => s.time === t))),
       group('Speed', speed('Pause', 0, 'Pause', 'Space'), speed('1×', 1, 'Real speed'), speed('2×', 2, 'Twice as fast'), speed('4×', 4, 'Four times as fast')),
       group('Show', press(button('Names', 'Names of the aircraft in the picture', 'N', on.names, 'names'), (s) => s.names)),
+      group('Save', button('Photo', 'A large photo in full quality, saved in Downloads', 'O', on.photo, 'photo'), button('Film', 'A film in full quality of what this camera sees, saved in Downloads', 'R', on.film, 'film')),
     );
   }
   show(s: BarState, plane: string) { for (const m of this.marks) m(s); if (this.title.textContent !== plane) this.title.textContent = plane; }

@@ -11,12 +11,14 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "check:live": "node scripts/check-live.mjs",
+    "film": "node scripts/render-film.mjs",
     "check:views": "node scripts/check-views.mjs",
     "check:traffic": "node scripts/check-traffic.mjs",
     "check:shots": "node scripts/check-shots.mjs",
     "check:fps": "node scripts/check-fps.mjs"
   },
   "dependencies": {
+    "mediabunny": "1.66.8",
     "three": "0.188.0"
   },
   "devDependencies": {

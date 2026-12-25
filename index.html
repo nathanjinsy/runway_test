@@ -49,6 +49,25 @@
   #bar .arrow::before { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); margin-left: -3px; }
   #bar .arrow.back::before { transform: rotate(-135deg); margin: 0 -3px 0 0; }
   #bar .plane { min-width: 168px; text-align: center; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  /* photos and films in the making; nothing else can be pressed meanwhile */
+  #shield { display: none; position: fixed; inset: 0; }
+  body.studio #shield { display: block; cursor: default; }
+  body.studio #bar, body.studio #card, body.studio #tags, body.studio #news { visibility: hidden; }
+  body.filming { background: #000; }
+  body.filming #view { object-fit: contain; }
+  body.filming #old { visibility: hidden; }
+  #studio { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100vw - 48px)); box-sizing: border-box; padding: 13px 18px 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); text-align: center; }
+  body.studio #studio { bottom: 28px; }
+  #studio[hidden], #studio [hidden] { display: none; }
+  #studio .head { margin: 0; font-size: 16px; font-weight: 650; }
+  #studio .note { margin: 4px 0 0; color: rgb(244 243 238 / .82); font-variant-numeric: tabular-nums; text-wrap: balance; }
+  #studio progress { display: block; width: 320px; max-width: 100%; height: 5px; margin: 11px auto 0; border: 0; border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / .16); accent-color: var(--sign); appearance: none; }
+  #studio progress::-webkit-progress-bar { background: rgb(255 255 255 / .16); }
+  #studio progress::-webkit-progress-value { background: var(--sign); }
+  #studio .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
+  #studio button { height: 32px; padding: 0 13px; border: 0; border-radius: 4px; background: rgb(255 255 255 / .12); color: var(--ink); font: 500 13.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  #studio button:hover { background: rgb(255 255 255 / .22); }
+  #studio button:focus-visible { outline: 2px solid var(--sign); outline-offset: 1px; }
   @media (max-width: 1180px) { #bar .group:first-child button svg + span { display: none; } #bar .group:first-child button[aria-pressed="true"] svg + span { display: inline; } }
   @media (max-width: 760px) { #bar button { padding: 0 6px; } #bar button svg + span { display: none; } #bar .plane { min-width: 120px; } #news { top: 118px; left: 22px; right: auto; text-align: left; max-width: none; } }
   @media (prefers-reduced-motion: reduce) { #bar, #bar button.wait { transition: none; animation: none; } }
@@ -66,6 +85,8 @@
 </section>
 <div id="news" aria-live="polite"></div>
 <nav id="bar" aria-label="Controls" hidden></nav>
+<div id="shield"></div>
+<section id="studio" aria-label="Photo and film" hidden><p class="head" aria-live="polite"></p><p class="note" hidden></p><progress max="1" value="0" hidden></progress><div class="choices" hidden></div></section>
 <div id="status">Starting</div>
 <script type="module" src="/src/main.ts"></script>
 </body>

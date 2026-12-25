@@ -33,8 +33,11 @@ float hsh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x 
     else { c = vec3(0.30, 0.27, 0.23) * (0.9 + 0.2 * step(0.5, fract(q.x * 0.2))); }
   } else if (t == tz) { c = mix(vec3(0.42, 0.38, 0.32), vec3(0.20, 0.27, 0.33), step(0.62, hsh(vec3(floor(q.x / 4.0), cell.y, 1.0)))); c += step(0.82, hsh(vec3(floor(q.x / 3.0), cell.y, 9.0))) * step(0.45, fract(q.y / uRoom.y)) * step(fract(q.y / uRoom.y), 0.8) * vec3(0.5, 0.9, 1.3); }
   // a layer of people and seats part of the way in
-  float tl = 3.2 / r.z; if (tl < t && uPeople > 0.0) { vec2 l = p + r.xy * tl; float h = l.y - cell.y * uRoom.y; float k = hsh(vec3(floor(l.x / 0.9), cell.y, 5.0)); float w = abs(fract(l.x / 0.9) - 0.5);
-    if (k > 0.72 && h < 1.55 + 0.25 * k && w < (h > 1.42 ? 0.10 : 0.21)) c = vec3(0.05 + 0.12 * fract(k * 91.0), 0.06, 0.07 + 0.1 * fract(k * 37.0)); else if (h < 0.85 && fract(l.x / 7.0) < 0.72) c *= 0.35; }
+  float tl = 3.2 / r.z; if (tl < t && uPeople > 0.0) { vec2 l = p + r.xy * tl; float h = l.y - cell.y * uRoom.y; float k = hsh(vec3(floor(l.x / 1.1), cell.y, 5.0)), q1 = fract(k * 91.0), q2 = fract(k * 37.0), tall = 1.12 + 0.16 * q1;
+    // travellers: head, round shoulders, legs
+    float x = abs((fract(l.x / 1.1) - 0.5) * 1.1 + (q2 - 0.5) * 0.3) / tall, y = h / tall, over = max(y - 1.24, 0.0) / 0.25;
+    bool head = length(vec2(x, y - 1.62)) < 0.115, body = y > 0.80 && over < 1.0 && x < 0.23 * sqrt(1.0 - over * over) - 0.03 * smoothstep(1.2, 0.9, y), legs = y <= 0.80 && x < 0.17 && x > 0.02;
+    if (k > 0.70 && head) c = mix(vec3(0.30, 0.20, 0.14), vec3(0.10, 0.07, 0.05), q1); else if (k > 0.70 && body) c = 0.06 + 0.26 * vec3(q1, 0.5 * q1 + 0.4 * q2, q2); else if (k > 0.70 && legs) c = vec3(0.05, 0.055, 0.08); else if (h < 0.85 && fract(l.x / 7.0) < 0.72) c *= 0.35; }
   float depthDim = exp(-q.z * 0.045);
   // floor slab and window frames
   vec2 m = vec2(abs(fract(p.x / 3.0 + 0.5) - 0.5) * 3.0, min(f.y, uRoom.y - f.y));

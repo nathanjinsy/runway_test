@@ -13,6 +13,8 @@ export class TrafficView {
   /** Simulation seconds per real second. */
   rate = 1;
   private left = 0;
+  /** The moment shown, between the last two simulation steps. */
+  private k = 1;
   private slots: (number | null)[];
   private before = new Map<number, PlaneState>();
   private tugsBefore: { x: number; z: number; heading: number }[] = [];
@@ -21,7 +23,7 @@ export class TrafficView {
 
   constructor(private world: World, readonly sim: Traffic) {
     world.smoke.clear();
-    this.effects = new Effects(sim, world.smoke, world.vapour, (p) => this.where(p));
+    this.effects = new Effects(sim, world.smoke, world.vapour, world.stage.heat, (p) => this.where(p));
     this.slots = world.planes.map(() => null);
     this.remember();
     this.show();
@@ -34,17 +36,22 @@ export class TrafficView {
     this.left -= steps * DT;
     const passed = steps * DT;
     for (; steps > 0; steps--) { if (steps === 1) this.remember(); this.sim.step(); }
-    this.effects.wet = this.world.damp; this.effects.update(passed);
-    this.show(this.left / DT);
+    this.k = this.left / DT; this.effects.wet = this.world.damp; this.effects.update(passed);
+    this.show(this.k);
   }
 
   /** Jumps ahead without drawing, until `when` is true or `limit` seconds have passed. Used to set up pictures. */
   skip(limit: number, when?: () => boolean): boolean {
-    let found = false;
+    let found = false; this.k = 1;
     for (let n = Math.round(limit / DT); n > 0 && !found; n--) { this.remember(); this.sim.step(); if (n % 3 === 0) { this.effects.wet = this.world.damp; this.effects.update(3 * DT); } found = when?.() ?? false; }
     this.show(1);
     return found || !when;
   }
+
+  /** Exactly one simulation step, for film: `glide` then shows any moment between the last step and this one. */
+  tick() { this.remember(); this.sim.step(); this.k = 1; this.effects.wet = this.world.damp; this.effects.update(DT); this.show(1); }
+  /** Moves aircraft and tugs only, for the many renders within one frame of film. */
+  glide(k: number) { this.k = k; for (const p of this.sim.planes) { const i = this.slots.indexOf(p.id); if (i >= 0) this.put(p, i, k); } this.tugs(k); }
 
   private remember() {
     this.tugsBefore = this.sim.tugs.map((t) => ({ x: t.x, z: t.z, heading: t.heading }));
@@ -57,15 +64,15 @@ export class TrafficView {
 
   /** `k` runs from the previous simulation step (0) to the latest one (1); film exposures go a little beyond. */
   show(k = 1) {
+    this.k = k;
     const { planes } = this.sim;
     this.slots.forEach((id, i) => { if (id !== null && !planes.some((p) => p.id === id)) { this.slots[i] = null; this.world.hide(i); } });
     for (const p of planes) {
       let i = this.slots.indexOf(p.id);
       if (i < 0) { i = this.slots.indexOf(null); if (i < 0) continue; this.slots[i] = p.id; }
-      const s = this.at(p, k);
       this.world.setModel(i, modelOf(p.spec.id, p.livery), p.livery);
       this.world.planes[i]!.speed = p.phase === 'pushback' ? -p.v : p.v;
-      this.world.place(i, s.x, s.z, s.heading, s.y, s.pitch, s.roll, { gear: p.gear, flaps: p.flaps, spoilers: p.spoilers, fan: p.engine, steer: -p.steer, lights: p.lights, landing: p.landing, elevator: p.elevator, aileron: p.aileron, rudder: p.rudder, reverse: p.reverse, squat: p.squat, noseUp: p.noseUp, lift: p.lift, strobe: p.strobe });
+      this.put(p, i, k);
     }
     this.slots.forEach((id, i) => { if (id === null) this.world.hide(i); });
     const { fleet } = this.world, brands = new Map<string, LiveryId>();
@@ -74,11 +81,18 @@ export class TrafficView {
     drawCrews(fleet, this.sim.crews, Math.min(1, k), this.sim.time, brands);
     this.world.setWind(this.sim.turningTo ?? this.sim.dir);
     if (Math.abs(this.sim.time - this.looked) > 0.25) { this.looked = this.sim.time; this.world.setHolds(stopBars(planes)); }
-    this.shine();
-    this.sim.tugs.forEach((t, i) => { const m = this.tugsBefore[i]!; this.world.tugs.place(i, m.x + (t.x - m.x) * k, m.z + (t.z - m.z) * k, m.heading + wrapAngle(t.heading - m.heading) * k); });
+    this.shine(); this.tugs(k);
+  }
+  private tugs(k: number) { this.sim.tugs.forEach((t, i) => { const m = this.tugsBefore[i]!; this.world.tugs.place(i, m.x + (t.x - m.x) * k, m.z + (t.z - m.z) * k, m.heading + wrapAngle(t.heading - m.heading) * k); }); }
+  private put(p: Plane, i: number, k: number) {
+    const s = this.at(p, k);
+    this.world.place(i, s.x, s.z, s.heading, s.y, s.pitch, s.roll, { gear: p.gear, flaps: p.flaps, spoilers: p.spoilers, fan: p.engine, steer: -p.steer, lights: p.lights, landing: p.landing, elevator: p.elevator, aileron: p.aileron, rudder: p.rudder, reverse: p.reverse, squat: p.squat, noseUp: p.noseUp, lift: p.lift, strobe: p.strobe });
+    if (this.unseen === p.id) this.world.planes[i]!.craft.root.visible = false;
   }
 
   private looked = -1;
+  /** The aircraft the camera sits in. */
+  private unseen: number | null = null;
   /** Vehicles that drive, and the tugs at work, have their lamps on. */
   private shine() {
     const { lit } = this.world; lit.length = 0;
@@ -91,9 +105,9 @@ export class TrafficView {
   }
 
   /** Where an aircraft is drawn right now. */
-  where(p: Plane) { return this.at(p, this.left / DT); }
+  where(p: Plane) { return this.at(p, this.k); }
   /** Hides or shows one aircraft, for the view from its own cockpit. */
-  setVisible(p: Plane, visible: boolean) { const i = this.slots.indexOf(p.id); if (i >= 0) this.world.planes[i]!.craft.root.visible = visible; }
+  setVisible(p: Plane, visible: boolean) { this.unseen = visible ? null : p.id; const i = this.slots.indexOf(p.id); if (i >= 0) this.world.planes[i]!.craft.root.visible = visible; }
 
   /** The model that shows an aircraft now. */
   craftOf(p: Plane) { const i = this.slots.indexOf(p.id); return i >= 0 ? this.world.planes[i]!.craft : null; }

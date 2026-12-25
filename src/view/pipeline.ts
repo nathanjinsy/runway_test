@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { shared, type Atmosphere } from '../world/atmosphere';
+import type { Heat } from '../world/heat';
 
 /** What the pipeline needs to know about the airport. */
 export interface Stage {
@@ -14,6 +15,8 @@ export interface Stage {
   small: THREE.Object3D[];
   /** Everything whose sprite or line size depends on the picture height. */
   pixelScaled: Record<string, THREE.IUniform>[];
+  /** Hot air that bends the picture. */
+  heat: Heat;
   /** Area that needs sharp shadows. */
   focus: { center: THREE.Vector3; radius: number; height: number };
   /** Chooses how detailed each aircraft is drawn. `pixel` is the size of a pixel one metre away. */
@@ -26,9 +29,13 @@ export interface FilmOptions {
   aperture: number;
   /** Distance in metres that stays sharp. */
   focusDistance: number;
-  /** Moves the scene to a moment within the frame, 0 to 1, for motion blur. */
+  /** Moves the scene, and the camera if it moves, to a moment within the frame, 0 to 1, for motion blur. */
   shutter?: (t: number) => void;
+  /** Seconds since the last frame of the same film; the brightness then follows at its natural pace. */
+  seconds?: number;
 }
+/** Lets the browser breathe between renders. Unlike a timer this also runs at full speed in a hidden tab. */
+const breathe = (() => { const c = new MessageChannel(), waiting: (() => void)[] = []; c.port1.onmessage = () => waiting.shift()?.(); return () => new Promise<void>((ok) => { waiting.push(ok); c.port2.postMessage(0); }); })();
 
 const FULL = /* glsl */ 'varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const halton = (i: number, b: number) => { let f = 1, r = 0; for (let k = i; k > 0; k = Math.floor(k / b)) { f /= b; r += f * (k % b); } return r; };
@@ -43,6 +50,7 @@ export class Pipeline {
   private single: THREE.WebGLRenderTarget | null = null;
   private sum: THREE.WebGLRenderTarget | null = null;
   private refl!: THREE.WebGLRenderTarget;
+  private warm!: THREE.WebGLRenderTarget;
   private chain: THREE.WebGLRenderTarget[] = [];
   private quadScene = new THREE.Scene();
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -55,9 +63,9 @@ export class Pipeline {
   private up = this.pass({ t: { value: null }, px: { value: new THREE.Vector2() } }, /* glsl */ `
     uniform sampler2D t; uniform vec2 px; varying vec2 vU;
     void main() { vec3 c = texture2D(t, vU).rgb * 4.0; for (int i = -1; i <= 1; i += 2) { c += 2.0 * texture2D(t, vU + vec2(float(i), 0.0) * px).rgb + 2.0 * texture2D(t, vU + vec2(0.0, float(i)) * px).rgb; for (int j = -1; j <= 1; j += 2) c += texture2D(t, vU + vec2(float(i), float(j)) * px).rgb; } gl_FragColor = vec4(c / 16.0 * 0.85, 1.0); }`, THREE.AdditiveBlending);
-  private add = this.pass({ t: { value: null }, w: { value: 1 } }, 'uniform sampler2D t; uniform float w; varying vec2 vU; void main() { vec3 c = texture2D(t, vU).rgb; c = c / max(1.0, max(c.r, max(c.g, c.b)) / 220.0); gl_FragColor = vec4(c * w, w); }', THREE.AdditiveBlending);
-  private out = this.pass({ t: { value: null }, b: { value: null }, eye: { value: null }, uBloom: { value: 0 }, uExp: { value: 1 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.012 }, uLook: { value: new THREE.Vector3(1.46, 1.36, 0.14) }, uPx: { value: new THREE.Vector2() } }, /* glsl */ `
-    uniform sampler2D t, b, eye; uniform float uBloom, uExp, uSeed, uAspect, uGrain; uniform vec3 uLook; uniform vec2 uPx; varying vec2 vU;
+  private add = this.pass({ t: { value: null }, w: { value: 1 }, warm: { value: null }, uWarm: { value: 0 } }, 'uniform sampler2D t, warm; uniform float w, uWarm; varying vec2 vU; void main() { vec2 at = vU; if (uWarm > 0.5) at += texture2D(warm, vU).rg; vec3 c = texture2D(t, at).rgb; c = c / max(1.0, max(c.r, max(c.g, c.b)) / 220.0); gl_FragColor = vec4(c * w, w); }', THREE.AdditiveBlending);
+  private out = this.pass({ t: { value: null }, warm: { value: null }, uWarm: { value: 0 }, b: { value: null }, eye: { value: null }, uBloom: { value: 0 }, uExp: { value: 1 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGrain: { value: 0.012 }, uLook: { value: new THREE.Vector3(1.46, 1.36, 0.14) }, uPx: { value: new THREE.Vector2() } }, /* glsl */ `
+    uniform sampler2D t, b, eye, warm; uniform float uWarm, uBloom, uExp, uSeed, uAspect, uGrain; uniform vec3 uLook; uniform vec2 uPx; varying vec2 vU;
     // AgX, the film-like curve three.js also ships, with a little more contrast and colour
     vec3 curve(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
     vec3 agx(vec3 c) {
@@ -69,7 +77,8 @@ export class Pipeline {
       c = outset * c; c = pow(max(c, 0.0), vec3(2.2)); return clamp(fromRec * c, 0.0, 1.0); }
     float h(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
     void main() {
-      vec3 c = texture2D(t, vU).rgb; c = mix(c, texture2D(b, vU).rgb, uBloom);
+      vec2 at = vU; if (uWarm > 0.5) at += texture2D(warm, vU).rg;
+      vec3 c = texture2D(t, at).rgb; c = mix(c, texture2D(b, vU).rgb, uBloom);
       vec2 v = (vU - 0.5) * vec2(min(uAspect, 1.8) / 1.8 * 1.05, 1.0); c *= 1.0 - uLook.z * smoothstep(0.12, 0.62, dot(v, v));
       c = agx(c * uExp * exp2(texture2D(eye, vec2(0.5)).r)); 
       c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -101,8 +110,8 @@ export class Pipeline {
       float mean = sum / all + log2(uBase), want = clamp(0.75 * (log2(uAdapt.z) - mean), uAdapt.x, uAdapt.y), now = texture2D(before, vec2(0.5)).r;
       gl_FragColor = vec4(mix(now, want, want > now ? uSpeed.x : uSpeed.y), exp2(mean), 0.0, 1.0);
     }`);
-  private measure(from: THREE.Texture) {
-    const now = performance.now(), dt = Math.min(0.2, (now - this.clock) / 1000), u = this.meter.uniforms, once = this.instant || this.jumped;
+  private measure(from: THREE.Texture, seconds?: number) {
+    const now = performance.now(), dt = seconds ?? Math.min(0.2, (now - this.clock) / 1000), u = this.meter.uniforms, once = this.instant || this.jumped;
     this.clock = now; this.jumped = false;
     this.eye.reverse();
     u.t!.value = from; u.before!.value = this.eye[1]!.texture; u.uAdapt!.value.set(...this.adapt); u.uBase!.value = this.exposure; u.uSpeed!.value.set(once ? 1 : 1 - Math.exp(-dt * 1.1), once ? 1 : 1 - Math.exp(-dt * 2.2));
@@ -135,13 +144,15 @@ export class Pipeline {
     const opt = { type: THREE.HalfFloatType, generateMipmaps: false } as const;
     // three numbers packed into 32 bits: half the memory traffic of full half-floats, and the film grain hides the difference
     const packed = this.compact ? ({ type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, generateMipmaps: false } as const) : opt;
-    this.main = new THREE.WebGLRenderTarget(w, h, { ...packed, samples: this.msaa });
+    this.main = new THREE.WebGLRenderTarget(w, h, { ...packed, samples: this.msaa, depthTexture: this.depth(w, h) });
+    this.warm = new THREE.WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, generateMipmaps: false });
     this.refl = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), opt);
     let bw = Math.ceil(w / 4), bh = Math.ceil(h / 4);
     for (let i = 0; i < 6 && bw > 4 && bh > 4; i++) { this.chain.push(new THREE.WebGLRenderTarget(bw, bh, { ...packed, depthBuffer: false })); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
   }
+  private depth(w: number, h: number) { const d = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); d.minFilter = d.magFilter = THREE.NearestFilter; return d; }
   private dispose() {
-    for (const t of [this.main, this.refl, this.single, this.sum, ...this.chain]) t?.dispose();
+    for (const t of [this.main, this.refl, this.warm, this.single, this.sum, ...this.chain]) { t?.depthTexture?.dispose(); t?.dispose(); }
     this.single = this.sum = null; this.chain = [];
   }
 
@@ -180,15 +191,23 @@ export class Pipeline {
     this.renderer.render(this.stage.scene, cam);
   }
 
-  private finish(source: THREE.Texture, target: THREE.WebGLRenderTarget | null) {
+  /** Draws how far the hot air behind engines shifts the picture. Returns whether there is any. */
+  private shimmer(cam: THREE.PerspectiveCamera, behind: THREE.WebGLRenderTarget): boolean {
+    const { heat } = this.stage; if (!heat.seen(cam, this.height)) return false;
+    const u = heat.uniforms; u.uDepth.value = behind.depthTexture; u.uPx.value.set(1 / this.warm.width, 1 / this.warm.height); u.uFov.value = THREE.MathUtils.degToRad(cam.fov); u.uAspect.value = cam.aspect; u.uZ.value.set(cam.near, cam.far);
+    this.renderer.setRenderTarget(this.warm); this.renderer.setClearColor(0x000000, 0); this.renderer.clear(); this.renderer.render(heat.scene, cam);
+    return true;
+  }
+
+  private finish(source: THREE.Texture, target: THREE.WebGLRenderTarget | null, warm: boolean, seconds?: number) {
     const d = this.down.uniforms, u = this.up.uniforms, c = this.chain;
     let src = source, w = this.width, h = this.height;
     c.forEach((t, i) => { d.t!.value = src; d.px!.value.set(1 / w, 1 / h); d.k!.value = i === 0 ? 1 : 0; this.draw(this.down, t); src = t.texture; w = t.width; h = t.height; });
-    this.measure(c[Math.min(3, c.length - 1)]!.texture);
+    this.measure(c[Math.min(3, c.length - 1)]!.texture, seconds);
     for (let i = c.length - 1; i > 0; i--) { u.t!.value = c[i]!.texture; u.px!.value.set(1 / c[i]!.width, 1 / c[i]!.height); this.draw(this.up, c[i - 1]!); }
     const o = this.out.uniforms;
     // the halo picture is a sum of several blurs, so divide by how many there are
-    o.t!.value = source; o.b!.value = c[0]!.texture; o.uBloom!.value = this.bloom / 3; o.uExp!.value = this.exposure; o.eye!.value = this.eye[0]!.texture; o.uSeed!.value = (this.frame * 7.13) % 97; o.uAspect!.value = this.width / this.height;
+    o.t!.value = source; o.warm!.value = this.warm.texture; o.uWarm!.value = warm ? 1 : 0; o.b!.value = c[0]!.texture; o.uBloom!.value = this.bloom / 3; o.uExp!.value = this.exposure; o.eye!.value = this.eye[0]!.texture; o.uSeed!.value = (this.frame * 7.13) % 97; o.uAspect!.value = this.width / this.height;
     this.draw(this.out, target);
   }
 
@@ -209,20 +228,36 @@ export class Pipeline {
     shared.uSkySample.value = 0;
     this.shadow(a.sun, 2048);
     a.focusShadow(f.center, f.radius, f.height);
+    // the depth is needed only for the hot air; handing it over costs time
+    const warm = this.stage.heat.seen(cam, this.height); this.main.resolveDepthBuffer = warm;
     this.scene(cam, this.main);
-    this.finish(this.main.texture, null);
+    this.finish(this.main.texture, null, warm && this.shimmer(cam, this.main));
   }
 
   private shadow(l: THREE.DirectionalLight, size: number) {
     if (l.shadow.mapSize.x !== size) { l.shadow.mapSize.set(size, size); l.shadow.map?.dispose(); l.shadow.map = null; }
   }
 
+  private fence: WebGLSync | null = null;
+  /** Lets the graphics chip catch up, all but the last few renders. Too much work at once, and the browser takes it for a crash. */
+  private async catchUp() {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, before = this.fence;
+    this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); await breathe();
+    if (!before) return;
+    while (gl.clientWaitSync(before, 0, 0) === gl.TIMEOUT_EXPIRED) await (document.hidden ? breathe() : new Promise((ok) => setTimeout(ok, 2)));
+    gl.deleteSync(before);
+  }
+  /** Told how much of a film picture is done, from 0 to 1. */
+  progress: ((k: number) => void) | null = null;
+  /** Renders in one go on film before the browser gets a turn; large pictures need smaller gulps. */
+  private get gulp() { return this.width * this.height > 3e6 ? 2 : 8; }
+
   /** Averages many renders of one frame: soft shadows, sky shading, depth of field, motion blur and clean edges in one go. */
   async film(cam: THREE.PerspectiveCamera, o: FilmOptions): Promise<void> {
     this.prepare(cam, true);
     const { atmosphere: a, focus: f } = this.stage;
     const opt = { type: THREE.HalfFloatType, generateMipmaps: false } as const;
-    this.single ??= new THREE.WebGLRenderTarget(this.width, this.height, opt);
+    this.single ??= new THREE.WebGLRenderTarget(this.width, this.height, { ...opt, depthTexture: this.depth(this.width, this.height) });
     this.sum ??= new THREE.WebGLRenderTarget(this.width, this.height, { type: THREE.FloatType, depthBuffer: false, generateMipmaps: false });
     a.skyProbe.visible = true;
     for (const m of this.stage.still) m.castShadow = true;
@@ -233,19 +268,20 @@ export class Pipeline {
     this.renderer.clear();
     const c = cam.clone(), n = o.samples;
     const right = new THREE.Vector3(), upv = new THREE.Vector3(), fwd = new THREE.Vector3(), target = new THREE.Vector3(), d = new THREE.Vector3();
-    cam.matrixWorld.extractBasis(right, upv, fwd);
-    target.copy(cam.position).addScaledVector(fwd, -o.focusDistance);
     const t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
     t1.crossVectors(a.sunDir, Math.abs(a.sunDir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
     t2.crossVectors(a.sunDir, t1);
     for (let i = 0; i < n; i++) {
       const k = i + 1;
       o.shutter?.((i + 0.5) / n);
+      if (o.shutter) cam.updateMatrixWorld(true);
+      cam.matrixWorld.extractBasis(right, upv, fwd);
+      target.copy(cam.position).addScaledVector(fwd, -o.focusDistance);
       shared.uJitter.value = (i * 0.61803) % 1;
       // lens position
       const lr = Math.sqrt(halton(k, 5)) * o.aperture, la = halton(k, 7) * 2 * Math.PI;
       c.position.copy(cam.position).addScaledVector(right, Math.cos(la) * lr).addScaledVector(upv, Math.sin(la) * lr);
-      c.quaternion.copy(cam.quaternion);
+      c.quaternion.copy(cam.quaternion); c.fov = cam.fov; c.near = cam.near;
       if (o.aperture > 0) { c.up.copy(upv); c.lookAt(target); }
       c.setViewOffset(this.width, this.height, halton(k, 2) - 0.5, halton(k, 3) - 0.5, this.width, this.height);
       c.updateMatrixWorld(true);
@@ -258,12 +294,14 @@ export class Pipeline {
       d.set(r * Math.cos(ang), y, r * Math.sin(ang));
       a.aim(a.skyProbe, d, f.center, f.radius, f.height);
       this.scene(c, this.single);
-      this.add.uniforms.t!.value = this.single.texture;
-      this.add.uniforms.w!.value = 1 / n;
+      const u = this.add.uniforms;
+      u.uWarm!.value = this.shimmer(c, this.single) ? 1 : 0; u.warm!.value = this.warm.texture;
+      u.t!.value = this.single.texture;
+      u.w!.value = 1 / n;
       this.draw(this.add, this.sum);
-      if (i % 8 === 7) await new Promise((ok) => setTimeout(ok, 0));
+      if (i % this.gulp === this.gulp - 1) { this.progress?.((i + 1) / n); await this.catchUp(); }
     }
     a.skyProbe.visible = false; shared.uJitter.value = 0;
-    this.finish(this.sum.texture, null);
+    this.finish(this.sum.texture, null, false, o.seconds);
   }
 }

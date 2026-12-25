@@ -3,6 +3,7 @@ import type { Plane } from '../sim/plane';
 import type { Smoke } from '../world/smoke';
 import type { Vapour } from '../world/trails';
 import { TYPES, type TypeId } from '../aircraft/types';
+import type { Heat } from '../world/heat';
 
 const K = 1.25;
 /** Sends off smoke, spray and vapour as the aircraft land and take off. */
@@ -10,11 +11,11 @@ export class Effects {
   /** How wet the ground is and how damp the air, 0 to 1. */
   wet = 0;
   private readonly due = new Map<number, { main: number; nose: number; noseUp: number; spray: number; phase: string }>();
-  constructor(private readonly sim: Traffic, private readonly smoke: Smoke, private readonly vapour: Vapour, private readonly where: (p: Plane) => { x: number; y: number; z: number; heading: number; pitch: number; roll: number }) {}
+  constructor(private readonly sim: Traffic, private readonly smoke: Smoke, private readonly vapour: Vapour, private readonly heat: Heat, private readonly where: (p: Plane) => { x: number; y: number; z: number; heading: number; pitch: number; roll: number }) {}
 
   /** `dt` is in seconds of the simulation. */
   update(dt: number) {
-    this.vapour.clear();
+    this.vapour.clear(); this.heat.clear();
     for (const p of this.sim.planes) {
       const t = this.due.get(p.id) ?? this.due.set(p.id, { main: 0, nose: 0, noseUp: p.noseUp, spray: 0, phase: p.phase }).get(p.id)!;
       if (p.phase === 'rollout' && t.phase === 'flare') t.main = 0.42; // the wheels spin up in less than half a second
@@ -45,6 +46,11 @@ export class Effects {
         // reversed thrust blows it forwards
         if (p.reverse > 0.5) for (const side of [-1, 1]) for (let i = some(dt * 30); i > 0; i--) { const [x, z] = at(p.spec.wheelbase * 0.3 + r(2), side * (p.spec.small ? 5.75 : 7.9) * K + r(1.5)); this.smoke.puff('spray', x, 0.2, z, c * (v + 7 + r(4)) - s * r(3), 1.2 + Math.random() * 1.6, s * (v + 7 + r(4)) + c * r(3), 0.8, 4.2, 0.9 + Math.random() * 0.5, 0.17 * much); }
       }
+      // hot air behind the engines; reversed thrust goes forwards and up instead, and is gone at once
+      if (p.engine > 0.06 && p.reverse < 0.4) {
+        const E = d.engine, up = Math.sin(w.pitch), flat = Math.cos(w.pitch), rear = (d.main - E.s - 4.3 * E.size) * K, h = (d.yc + E.y) * K;
+        for (const side of [-1, 1]) { const [x, z] = at(rear * flat - h * up, side * E.z * K); this.heat.put(x, w.y + h * flat + rear * up - side * Math.sin(w.roll) * E.z * K, z, -c * flat, -up, -s * flat, p.engine * (1 - p.reverse), E.size); }
+      }
       // vapour from the ends of the flaps
       if (this.wet > 0.2 && p.airborne && w.y < 420 && p.flaps > 0.3) {
         const k = this.wet * Math.min(1, w.y / 3) * (1 - w.y / 420) * (p.phase === 'climb' ? 0.8 : 0.55) * (0.75 + 0.25 * Math.sin(this.sim.time * 1.3 + p.id)), climb = p.climbRate / Math.max(v, 1), l = Math.hypot(1, climb);
@@ -52,6 +58,6 @@ export class Effects {
       }
     }
     if (this.due.size > 40) for (const id of this.due.keys()) if (!this.sim.planes.some((p) => p.id === id)) this.due.delete(id);
-    this.vapour.show(); this.smoke.update(dt);
+    this.vapour.show(); this.heat.show(); this.smoke.update(dt);
   }
 }
