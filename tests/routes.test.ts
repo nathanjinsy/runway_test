@@ -31,7 +31,6 @@ const passenger = STANDS.filter((s) => s.kind === 'passenger'), cargo = STANDS.f
 const all: [string, Route][] = [];
 for (const spec of [SPECS.a321, SPECS.b738, SPECS.b763]) {
   for (const way of Object.keys(ARRIVALS) as ArrivalWay[]) {
-    if (!spec.small && way === 'W2-loop') continue;
     for (const s of STANDS) all.push([`${way} to ${s.id}, ${spec.id}`, arrivalRoute(way, spec, s, null)]);
     if (spec.small) for (const pad of ['P1', 'P2'] as const) for (const s of standsBeyond(pad, ARRIVALS[way].dir, 'passenger')) all.push([`${way} by circle ${pad} to ${s.id}, ${spec.id}`, arrivalRoute(way, spec, s, pad)]);
   }
@@ -68,7 +67,7 @@ describe('routes', () => {
           // the nose stays behind the painted hold line, but close to it
           expect(Math.abs(nose - runway.z), name).toBeGreaterThanOrEqual(88);
           expect(Math.abs(nose - runway.z), name).toBeLessThan(96);
-          expect(HOLDS.some((h) => Math.hypot(h.x - r.track.px(stop.s), h.z - r.track.pz(stop.s)) < 14 + spec.overhang), `${name} painted hold line`).toBe(true);
+          expect(HOLDS.some((h) => Math.hypot(h.x - r.track.px(stop.s), h.z - r.track.pz(stop.s)) < 14 + (h.half ?? 0) / 2 + spec.overhang), `${name} painted hold line`).toBe(true);
         }
       }
     }

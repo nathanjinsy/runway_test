@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "check:live": "node scripts/check-live.mjs",
+    "check:sound": "node scripts/check-sound.mjs",
     "film": "node scripts/render-film.mjs",
     "check:views": "node scripts/check-views.mjs",
     "check:traffic": "node scripts/check-traffic.mjs",

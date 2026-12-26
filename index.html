@@ -40,6 +40,13 @@
   #tags button::before { content: ""; position: absolute; left: -3px; top: 100%; width: 1px; height: 13px; background: rgb(255 255 255 / .65); }
   #tags button[hidden] { display: none; }
 
+  /* what is said on the radio, like the subtitles of a film; above the bar while that is there */
+  #radio { position: fixed; left: 50%; bottom: calc(var(--bar, 130px) + 30px); transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 44px)); box-sizing: border-box; padding: 5px 13px 6px; border-radius: 4px; background: rgb(13 15 18 / .58); font-size: 16px; line-height: 1.35; text-align: center; text-wrap: balance; font-variant-numeric: tabular-nums; pointer-events: none; transition: bottom .35s ease; }
+  body.idle #radio { bottom: 30px; }
+  #radio:empty, body.studio #radio { display: none; }
+  #radio b { margin-right: .55em; font-weight: 650; color: var(--sign); }
+  #radio b.pilot { color: #fff; }
+
   /* the bar: black and yellow, like the signs along the taxiways */
   #bar { position: fixed; left: 0; right: 0; bottom: 16px; width: max-content; margin: 0 auto; display: flex; flex-direction: column; gap: 7px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 9px 13px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); transition: opacity .35s, transform .35s; user-select: none; }
   #bar[hidden] { display: none; }
@@ -92,10 +99,15 @@
   <div id="papi" hidden><i></i><i></i><i></i><i></i><span></span></div>
 </section>
 <div id="news" aria-live="polite"></div>
+<div id="radio" aria-label="Radio"></div>
 <nav id="bar" aria-label="Controls" hidden></nav>
 <div id="shield"></div>
 <section id="studio" aria-label="Photo and film" hidden><p class="head" aria-live="polite"></p><p class="note" hidden></p><progress max="1" value="0" hidden></progress><div class="choices" hidden></div></section>
 <div id="start"><img src="/assets/start.jpg" alt="" fetchpriority="high"><div><p id="status" role="status">Starting</p><i></i></div></div>
+<script>
+  // if the airport cannot even begin, for example because a file is missing, the start screen says so instead of waiting for ever
+  addEventListener('error', () => { const s = document.getElementById('status'); if (s && s.textContent === 'Starting') s.textContent = 'The airport could not start. Press F5 to try again. If that does not help, run npm start again.'; }, true);
+</script>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

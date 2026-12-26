@@ -147,7 +147,7 @@ export const framesOf = (s: Scene) => Math.round(s.seconds / FRAME);
 /** Length of the finished film: melting scenes overlap. */
 export const filmSeconds = (list: readonly Scene[] = SCENES) => list.reduce((n, s, i) => n + s.seconds - (i ? s.melt : 0), 0);
 
-export const trafficOf = (s: Scene) => new Traffic({ maxPlanes: 8, fleet: FLEET, ...s.traffic });
+export const trafficOf = (s: Scene) => new Traffic({ maxPlanes: 8, fleet: FLEET, loopEvery: 0, ...s.traffic });
 /** Simulation time at which a scene begins, and the aircraft it is about. */
 export function findScene(s: Scene, limit = 1500): { begins: number; id: number } | null {
   const sim = trafficOf(s);

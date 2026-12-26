@@ -3,9 +3,9 @@ import type { TimeName } from '../world/atmosphere';
 import type { Dir } from '../sim/routes';
 
 /** The control bar. It only reports what was pressed and shows the state it is told; main.ts does the work. */
-export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind has turned, but traffic has not yet. */ turning: boolean; rate: number; paused: boolean; names: boolean; wantHangar: boolean; wantWide: boolean; wideHere: boolean }
+export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind has turned, but traffic has not yet. */ turning: boolean; rate: number; paused: boolean; names: boolean; sound: boolean; /** The browser still waits for a click. */ soundWaits: boolean; radio: boolean; wantHangar: boolean; wantWide: boolean; wideHere: boolean }
 export interface BarActions {
-  mode(m: Mode): void; step(way: 1 | -1): void; time(t: TimeName): void; wind(d: Dir): void; rate(r: number): void; names(): void;
+  mode(m: Mode): void; step(way: 1 | -1): void; time(t: TimeName): void; wind(d: Dir): void; rate(r: number): void; names(): void; sound(): void; radio(): void;
   arrival(): void; departure(): void; hangar(): void; wide(): void;
   photo(): void; film(): void;
 }
@@ -33,6 +33,8 @@ const ICONS: Record<string, string> = {
   photo: '<path d="M3 8h4l1.500-2.500h7L17 8h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>',
   film: '<path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9.700h4M4 14.300h4M16 9.700h4M16 14.300h4"/>',
   names: '<path d="M4 5h16v10h-9l-4 4v-4H4zM8 9h8M8 12h5"/>',
+  sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15 9a4.200 4.200 0 0 1 0 6M17.500 6.500a7.800 7.800 0 0 1 0 11"/>',
+  radio: '<path d="M5 14v-2a7 7 0 0 1 14 0v2"/><path d="M5 13.500h2.500v5H6a1.500 1.500 0 0 1-1.500-1.500v-3zM19 13.500h-2.500v5H18a1.500 1.500 0 0 0 1.500-1.500v-3zM17 18.500c0 1.500-1.500 2-3.500 2"/>',
 };
 const CAMERAS: readonly [Mode, string, string][] = [
   ['auto', 'Auto', 'The camera finds the best view by itself'], ['sketch', 'Map', 'Straight down, like Nathan’s drawing. Drag to move, wheel to zoom'], ['air', 'Air', 'The whole airport from the air. Drag to turn, right button to move, wheel to zoom'],
@@ -71,6 +73,7 @@ export class Bar {
       group('Light', ...TIMES.map(([t, label]) => press(button(label, `${label} light`, 'S', () => on.time(t), t), (s) => s.time === t))),
       group('Speed', speed('Pause', 0, 'Pause', 'Space'), speed('1×', 1, 'Real speed'), speed('2×', 2, 'Twice as fast'), speed('4×', 4, 'Four times as fast')),
       group('Show', press(button('Names', 'Names of the aircraft in the picture', 'N', on.names, 'names'), (s) => s.names)),
+      group('Hear', press(button('Sound', 'Everything that can be heard', 'M', on.sound, 'sound'), (s) => s.sound, (s) => s.soundWaits), press(button('Radio', 'Tower, ground and pilots on the radio', 'V', on.radio, 'radio'), (s) => s.sound && s.radio)),
       group('Save', button('Photo', 'A large photo in full quality, saved in Downloads', 'O', on.photo, 'photo'), button('Film', 'A film in full quality of what this camera sees, saved in Downloads', 'R', on.film, 'film')),
     );
   }

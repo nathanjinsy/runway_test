@@ -44,6 +44,10 @@ const MOMENTS = {
   'united-final': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'approach' && p.livery === 'united' && p.eta < 5", cam: [96, 2, -52], look: [2, 5, 0], fov: 32 },
   family: { family: [['b738', 'american', 158, -446, 2.3], ['b763', 'united', 222, -478, 2.3], ['b763f', 'fedex', 306, -478, 2.3], ['a321', 'delta', 372, -446, 2.3]], from: [196, 30, -96], to: [264, 9, -470], fov: 22 },
   queue: { dir: 1, seed: 4, limit: 12000, find: "p.phase === 'taxi-out' && p.waited > 4 && sim.planes.some((q) => q !== p && q.phase === 'taxi-out' && Math.hypot(q.x - p.x, q.z - p.z) < 170)", cam: [74, 15, -60], look: [-24, 2, 0], fov: 42 },
+  // the loop beside runway 09C: rolling back along the runway, waiting on the loop while somebody lands, and turning round after a long landing
+  'loop-back': { dir: 1, seed: 7, limit: 9000, find: "p.way === 'E2-off' && p.phase === 'taxi-out' && p.x < -560 && Math.abs(p.z - 431) < 2", cam: [-120, 34, 70], look: [70, 0, -10], fov: 44 },
+  'loop-wait': { dir: 1, seed: 7, limit: 12000, find: "p.way === 'E2-off' && p.v < 0.05 && p.x < -1200 && sim.planes.some((q) => q.way === 'E2' && q.phase === 'approach' && q.eta < 4)", cam: [-70, 20, 46], look: [70, 6, 0], fov: 52 },
+  'loop-left': { dir: -1, seed: 7, limit: 12000, find: "p.way === 'W2-loop' && p.z < 200 && p.x < -1000 && p.x > -1120", cam: [90, 60, -130], look: [-10, 0, 40], fov: 52 },
   // the ground crews at work, at a gate and at a cargo stand
   'gate-work': { dir: 1, seed: 4, limit: 6000, find: "p.phase === 'parked' && p.spec.id === 'a321' && p.phaseTime > 52 && p.stand.kind === 'passenger' && p.turnaround - p.phaseTime > 5", cam: [66, 24, 74], look: [-2, 3, 8], fov: 44 },
   'gate-wide': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'parked' && p.spec.id === 'b763' && p.phaseTime > 58 && p.turnaround - p.phaseTime > 5", cam: [70, 28, 82], look: [-2, 3, 10], fov: 46 },

@@ -61,7 +61,7 @@ test('stop bars are red unless an aircraft has been cleared over the line', () =
         HOLDS.forEach((h, i) => {
           const d = Math.hypot(h.x - n.x, h.z - n.z);
           // nobody rolls over red lamps
-          if (d < 5 && p.v > 1) { expect(red[i], `${p.phase} ${p.way} at ${h.x},${h.z}`).toBe(false); open++; }
+          if ((d < 5 || (h.half && Math.abs(h.x - n.x) < h.half - 14 && Math.abs(h.z - n.z) < 4)) && p.v > 1) { expect(red[i], `${p.phase} ${p.way} at ${h.x},${h.z}`).toBe(false); open++; }
           // whoever has to wait at the line sees red, unless the lamps are off for somebody else
           const stop = p.route!.stops[p.nextStop]; if (d < 30 && stop && p.v < 0.05 && p.waited > 3 && Math.hypot(p.route!.track.px(stop.s) - h.x, p.route!.track.pz(stop.s) - h.z) < 30 && red[i]) held++;
         });

@@ -233,7 +233,7 @@ export const papiX = (runway: 1 | 2 | 3, faces: 1 | -1): number => PAPIS.find((p
 /** Hold lines are this far from every runway centreline. */
 export const HOLD_DISTANCE = 88;
 /** Hold points: the dots on the orange lines, where aircraft stop before a runway. */
-export const HOLDS: readonly { x: number; z: number; /** Line direction in radians, 0 = along X. */ a: number; line: string }[] = [
+export const HOLDS: readonly { x: number; z: number; /** Line direction in radians, 0 = along X. */ a: number; line: string; /** Half the width of the pavement there, where it is wider than one taxiway. */ half?: number }[] = [
   { x: -1256, z: -88, a: Math.PI / 2, line: 'A-loop' },
   { x: -869, z: -88, a: Math.PI / 2, line: 'A1-r' },
   { x: -519, z: -88, a: Math.PI / 2, line: 'A2-r' },
@@ -252,6 +252,8 @@ export const HOLDS: readonly { x: number; z: number; /** Line direction in radia
   { x: X_RIGHT, z: 519, a: Math.PI / 2, line: 'R-2b' },
   { x: X_RIGHT, z: R3 - HOLD_DISTANCE, a: Math.PI / 2, line: 'R' },
   { x: -1165, z: R3 - HOLD_DISTANCE, a: Math.PI / 2, line: 'C' },
+  // one line across both curves between taxiway B and runway 2; aircraft enter here to roll back to the loop
+  { x: -338, z: 343, a: Math.PI / 2, line: 'B-e2f', half: 34 },
   { x: -826, z: 343, a: Math.PI / 2, line: 'L' },
   { x: -1262, z: 343, a: Math.PI / 2, line: 'L' },
 ];

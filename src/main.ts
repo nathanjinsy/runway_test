@@ -8,8 +8,10 @@ import { BRAND, Tags, planeAt } from './ui/tags';
 import { TIMES, type TimeName } from './world/atmosphere';
 import type { Dir } from './sim/routes';
 import { FLEET, Traffic, type TrafficOptions } from './sim/traffic';
+import { Sound } from './sound/sound';
 import { PAPI_WORDS, card, news } from './ui/info';
 import { Cameras, type Mode } from './view/cameras';
+import { createRenderer } from './view/graphics';
 import { Pipeline } from './view/pipeline';
 import { TrafficView } from './view/traffic';
 import { createWorld, type World } from './world/world';
@@ -18,7 +20,7 @@ const q = new URLSearchParams(location.search);
 const cover = document.querySelector<HTMLDivElement>('#start')!, label = document.querySelector<HTMLParagraphElement>('#status')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: q.has('capture') });
+const renderer = await createRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: q.has('capture') }, (s) => { label.textContent = s; });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;
@@ -87,7 +89,7 @@ async function start() {
       return { ms: performance.now() - t, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, light: (() => { const r = pipe.readings(); return `brightness ${r.brightness.toFixed(3)}, corrected ${r.stops.toFixed(2)} stops`; })() };
     },
     planeTriangles: world.planes.map((p) => p.craft.triangles)[0],
-    world, pipe, camera, renderer, resize, THREE,
+    world, pipe, camera, renderer, resize, THREE, Sound,
     /** Changes the light only. */
     async time(name: TimeName) { await world.ready(name); setLight(name); },
     /** The finished film: its scenes, and somebody to play them. */
@@ -105,8 +107,6 @@ async function start() {
   let raf = 0;
   if (q.has('capture')) { cover.remove(); return; }
   label.textContent = 'Ready'; cover.style.setProperty('--done', '1');
-  // after sleep or a driver update the graphics chip may have forgotten everything: start again
-  canvas.addEventListener('webglcontextlost', () => { if (performance.now() > 30000) location.reload(); });
   live();
 
   // ---------------------------------------------------------------- the live demo
@@ -174,20 +174,33 @@ async function start() {
       rate: (r) => { if (r === 0) paused = !paused; else { rate = r; paused = false; } },
       arrival: () => sim.requestArrival(), departure: () => sim.requestDeparture(), hangar: () => sim.requestHangar(), wide: () => sim.requestWide(),
       photo: () => { void studio.photo(); }, film: () => studio.ask(),
+      // a click on the button may be the very one that lets the page be heard
+      sound: () => { if (waited) { waited = false; return; } sound.setOn(!sound.on); keep('sound', sound.on); }, radio: () => { if (!sound.on) { sound.setOn(true); sound.setRadio(true); } else sound.setRadio(!sound.radioOn); keep('sound', sound.on); keep('radio', sound.radioOn); },
     };
+
+    // --- sound. The browser allows it only after the first click or key
+    const keep = (what: string, on: boolean) => { try { localStorage.setItem(what, on ? 'on' : 'off'); } catch { /* then it is on again next time */ } }, off = (what: string) => { try { return localStorage.getItem(what) === 'off'; } catch { return false; } };
+    const sound = new Sound(sim, `${import.meta.env.BASE_URL}assets/`); let waited = false;
+    sound.setRadio(!off('radio')); if (off('sound')) sound.setOn(false); else sound.wake();
+    for (const n of ['pointerdown', 'keydown'] as const) addEventListener(n, () => { waited = sound.blocked; if (waited) sound.wake(); }, { capture: true });
+    for (const n of ['pointerup', 'keyup'] as const) addEventListener(n, () => setTimeout(() => { waited = false; }), { capture: true });
+    const radioBox = $('#radio');
+    sound.onSay = (s) => { radioBox.replaceChildren(); if (!s) return; const who = document.createElement('b'); who.textContent = s.from; who.className = s.voice.startsWith('pilot') ? 'pilot' : ''; radioBox.append(who, ` ${s.parts.map((p) => p.show).join(' ')}`); };
     const studio = new Studio({
       world, pipe, camera, canvas, view, cameras, resize, freeze: () => dissolve(0.6, 1),
-      begin: () => cancelAnimationFrame(raf), end: () => { fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); dissolve(0.6); pipe.cut(); last = performance.now(); raf = requestAnimationFrame(loop); },
+      begin: () => { cancelAnimationFrame(raf); sound.hold(true); }, end: () => { fit(); if (cameras.kind === 'sketch') cameras.set('sketch', null, false); dissolve(0.6); pipe.cut(); last = performance.now(); raf = requestAnimationFrame(loop); },
     }, $('#studio'));
+    document.addEventListener('visibilitychange', () => sound.hold(document.hidden || paused || studio.busy));
     addEventListener('beforeunload', (e) => { if (studio.busy) e.preventDefault(); });
     const bar = new Bar($('#bar'), does), tags = new Tags($('#tags'), world.planes.length, (p) => cameras.set('follow', p));
     $('#bar').hidden = false;
+    new ResizeObserver(() => document.body.style.setProperty('--bar', `${$('#bar').offsetHeight}px`)).observe($('#bar'));
     const landing = () => { const p = cameras.kind === 'pilot' ? cameras.plane : null; return p?.phase === 'approach' ? p : null; };
     const ORDER = Object.keys(TIMES) as TimeName[], MODES: Mode[] = ['auto', 'sketch', 'air', 'tower', 'runway', 'gate', 'follow', 'pilot', 'wing'];
     const KEYS: Record<string, () => void> = {
       l: () => { if (!nextLanding()) { waiting = true; sim.requestArrival(); } }, f: () => { const l = cameras.worth(), i = l.indexOf(cameras.plane!); if (l.length) cameras.follow(l[(i + 1) % l.length]!); }, p: () => does.mode(cameras.mode === 'pilot' ? 'follow' : 'pilot'),
       w: () => does.wind(-(sim.turningTo ?? sim.dir) as Dir), a: does.arrival, d: does.departure, h: does.hangar, b: does.wide, n: does.names, s: () => does.time(ORDER[(ORDER.indexOf(time) + 1) % ORDER.length]!),
-      t: () => does.rate(rate === 1 ? 2 : rate === 2 ? 4 : 1), ' ': () => does.rate(0), arrowleft: () => does.step(-1), arrowright: () => does.step(1), c: () => { hidden = !hidden; stir(); }, o: does.photo, r: does.film,
+      t: () => does.rate(rate === 1 ? 2 : rate === 2 ? 4 : 1), ' ': () => does.rate(0), arrowleft: () => does.step(-1), arrowright: () => does.step(1), c: () => { hidden = !hidden; stir(); }, o: does.photo, r: does.film, m: does.sound, v: does.radio,
     };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -227,10 +240,11 @@ async function start() {
       const lines = news(sim);
       if (waiting) lines.unshift('Waiting for the next landing');
       if (paused) lines.unshift('Paused');
+      if (sound.blocked) lines.unshift('Click once to hear the airport');
       if (landing() && landing()!.eta > 20) lines.push('Hold ↑ or ↓ to fly higher or lower, and watch the lights change');
       put(newsBox, lines.join('. '));
       const chosen = cameras.plane && cameras.plane.phase !== 'gone' ? `${cameras.plane.flight}  ${cameras.plane.spec.name.replace(/^(Airbus|Boeing) /, '')}` : 'None';
-      bar.show({ mode: cameras.mode, time, dir: sim.dir, turning: sim.turningTo !== null, rate, paused, names, wantHangar: sim.wantHangar, wantWide: sim.wantWide, wideHere: sim.planes.some((k) => k.spec.wide && k.phase !== 'gone') }, chosen);
+      bar.show({ mode: cameras.mode, time, dir: sim.dir, turning: sim.turningTo !== null, rate, paused, names, sound: sound.on, soundWaits: sound.blocked, radio: sound.radioOn, wantHangar: sim.wantHangar, wantWide: sim.wantWide, wideHere: sim.planes.some((k) => k.spec.wide && k.phase !== 'gone') }, chosen);
       document.body.classList.toggle('idle', hidden || (performance.now() - stirred > 4200 && !bar.busy));
     };
 
@@ -248,6 +262,7 @@ async function start() {
       world.setLineWeight(cameras.kind === 'sketch' ? 2.6 : cameras.kind === 'air' ? 1.4 : 1.1, cameras.kind === 'sketch');
       if (waiting) nextLanding();
       cameras.update(dt); adaptToView();
+      sound.hold(paused); camera.updateMatrixWorld(); sound.update({ camera, kind: cameras.kind, plane: cameras.plane, time, where: (p) => view.where(p) });
       if (now - told > 200) { told = now; tell(); }
       // the same lamps the pilot sees, as the left-hand row shows them: the outer units turn white first
       const whites = landing()?.whites ?? null;
@@ -262,7 +277,7 @@ async function start() {
     raf = requestAnimationFrame(loop);
     // the other skies follow once the picture runs, one after the other
     setTimeout(async () => { for (const t of ORDER) await world.ready(t).catch(() => {}); }, 2500);
-    Object.assign(api, { live: { sim, view, cameras, light, studio, get time() { return time; } } });
+    Object.assign(api, { live: { sim, view, cameras, light, studio, sound, get time() { return time; } } });
   }
 }
 

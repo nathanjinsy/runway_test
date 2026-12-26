@@ -19,7 +19,7 @@ export function stopBars(planes: readonly Plane[]): boolean[] {
     const to = Math.min(p.s + AHEAD, limit, track.length), from = Math.max(0, p.s - tailLength(p.spec));
     for (let s = from; s <= to; s += 6) {
       const x = track.px(s), z = track.pz(s);
-      HOLDS.forEach((h, i) => { if (red[i] && Math.abs(h.x - x) < 8 && Math.abs(h.z - z) < 8) red[i] = false; });
+      HOLDS.forEach((h, i) => { if (red[i] && Math.abs(h.x - x) < (h.half ?? 8) && Math.abs(h.z - z) < 8) red[i] = false; });
     }
   }
   return red;

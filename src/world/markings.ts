@@ -187,7 +187,7 @@ export function createMarkings(noise: THREE.Texture): Markings {
   for (const [x0, z0, x1, z1] of CAR_PARKS) for (let z = z0; z < z1 - 8; z += 16.2) for (let x = x0; x <= x1; x += 2.7) p.line([[x, z], [x, z + 10.4]], 0.1, Ink.White);
   for (const h of HOLDS) {
     const c = Math.cos(h.a), s = Math.sin(h.a);
-    const half = TAXI_WIDTH / 2 - 1.5;
+    const half = (h.half ?? TAXI_WIDTH / 2) - 1.5;
     const at = (along: number, across: number): [number, number] => [h.x + c * along - s * across, h.z + s * along + c * across];
     for (const [d, dashed] of [[-1.5, false], [-0.5, false], [0.5, true], [1.5, true]] as const) {
       const a = at(d, -half), b = at(d, half);

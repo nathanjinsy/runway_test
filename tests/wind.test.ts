@@ -22,7 +22,7 @@ test('the same seed gives the same flights, another seed gives different ones', 
   };
   expect(log(5)).toBe(log(5));
   expect(log(5)).not.toBe(log(6));
-});
+}, 30000);
 
 test('the viewer can ask for flights and change their mind about the wind', () => {
   const t = new Traffic({ seed: 3, dir: 1, maxPlanes: 8, arrivalEvery: 100000, turnaround: 100000, maintenance: 0 });

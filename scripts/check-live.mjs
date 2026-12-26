@@ -73,6 +73,7 @@ try {
     const one = await pace('1×'), two = await pace('2×'), four = await pace('4×'); check(one > 0.5 && two / one > 1.5 && four / one > 2.8, `speeds: ${one.toFixed(2)}, ${two.toFixed(2)}, ${four.toFixed(2)}`);
     check((await pace('Pause')) === 0, 'pause'); await press('Pause'); await press('1×');
     await press('Air'); const tags = () => page.$$eval('#tags button:not([hidden])', (l) => l.length); const seen = await tags(); await press('Names'); check(seen > 0 && (await tags()) === 0, `names: ${seen}, then none`); await press('Names');
+    const hear = () => page.evaluate(() => { const { sound } = window.demo.live; return `${sound.on ? sound.ctx.state : 'off'}, radio ${sound.radioOn ? 'on' : 'off'}`; }), heard = [await hear()]; for (const name of ['Sound', 'Sound', 'Radio', 'Radio']) { await press(name); await rest(300); heard.push(await hear()); } check(heard.join(' | ') === 'running, radio on | off, radio on | running, radio on | running, radio off | running, radio on', `sound and radio: ${heard.join(' | ')}`);
     const label = page.locator('#tags button:not([hidden])').first(), name = await label.textContent(); await label.click(); await rest(200); check((await state()).plane === name && (await state()).mode === 'follow', `click on label ${name}`);
     // keys
     for (const [key, want] of [['1', 'auto'], ['2', 'sketch'], ['3', 'air'], ['4', 'tower'], ['5', 'runway'], ['6', 'gate'], ['7', 'follow'], ['8', 'pilot'], ['9', 'wing'], ['f', 'follow'], ['p', 'pilot'], ['p', 'follow']]) { await page.keyboard.press(key); await rest(180); check((await state()).mode === want, `key ${key}: ${want}`); }
@@ -111,6 +112,7 @@ try {
   }
 
   if (speed) {
+    const before = await page.evaluate(() => window.demo.live.sound.ctx.playbackStats?.underrunEvents ?? -1);
     await page.bringToFront();
     const seconds = Number(opt('seconds', 3)), modes = opt('modes', 'air,tower,runway,gate,follow,pilot,wing,sketch').split(',');
     // the busiest moment: every aircraft in use, most of them on the move
@@ -123,6 +125,8 @@ try {
       t.sort((a, b) => a - b);
       return `${time} ${mode.padEnd(8)} ${((1000 * t.length) / t.reduce((a, b) => a + b, 0)).toFixed(1)} fps, slowest 5% over ${t[Math.floor(t.length * 0.95)].toFixed(0)} ms, ${d.renderer.info.render.calls} draws, ${Math.round(d.renderer.info.render.triangles / 1000)}k triangles, ${d.live.sim.stillMoving.length} moving, drawn at ${d.renderer.domElement.width}x${d.renderer.domElement.height}`;
     }, { mode, seconds, time: opt('time', 'day') }));
+    // the browser counts how often the sound was not ready in time; that is heard as choppy sound
+    const gaps = () => page.evaluate(() => window.demo.live.sound.ctx.playbackStats?.underrunEvents ?? -1), n = await gaps(); check(n >= 0 && n - before <= 1, `sound without gaps in all views: ${n - before}`);
   }
 } catch (e) { failed.push(e.message.slice(0, 500)); } finally {
   console.log(problems.length ? `PROBLEMS:\n${[...new Set(problems)].slice(0, 6).join('\n')}` : 'no console errors, nothing missing');

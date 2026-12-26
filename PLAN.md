@@ -84,12 +84,13 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 |---|---|---|
 | Runway 1, takeoffs | Enter at the far left, or at one of the next two links | Enter from the far-right taxiway, or the link before it |
 | Runway 2, landings | Leave at the far right | Leave at the left curved exit, then taxi B and the second crossing |
+| Runway 2, some takeoffs | Centre crossing, taxi B, back along the runway, round the loop, left end | None |
 | Runway 3, landings | Angled exit, then the far-right taxiway | Roll to the left end, then taxi C and the centre crossing |
 | Runway 3, some takeoffs | Centre crossing, taxi C, left end | Far-right taxiway, right end |
 | Apron | In at the right, out at the left | In at the left, out at the right |
 
 - Traffic is one-way in each mode, so planes never meet head-on.
-- The loop at the left of runway 2 is used by some long landings from the right: the plane turns around there and rolls back to an exit.
+- The loop at the left of runway 2 is the way onto 09C, as the arrow in the drawing shows: planes roll back along the runway, wait on the loop while others land, and take off from the very end. With traffic moving left, long landings turn around there and roll back to an exit, large planes more often than small ones. Four to six planes an hour use it.
 - Each runway holds one plane at a time. Planes stop at hold points before crossing a runway.
 
 **Arrival**: approach → flare → touchdown with tyre smoke → braking → exit → taxi, with runway crossings → park → jet bridge docks.
@@ -100,7 +101,7 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 - **Planes**: Airbus A321neo, Boeing 737-800, Boeing 787-8, Boeing 767-300ER and 767-300F freighter, in the paint of real airlines. Moving gear, flaps, spoilers, rudder, elevators, fans and lights. My search found no free airliner model with a clear licence and moving gear and flaps. A bought model can replace mine later through the same interface.
 - **Cameras** (built in step 5): Auto (a director), Map (straight down), Air (free), Tower, Runway, Gate, Follow, Pilot, Window.
 - **Controls** (built in step 5): landing, take-off, hangar, 787, direction of traffic, aircraft to follow, pause/1×/2×/4×, day/sunset/dusk/night, names. A small card shows flight, phase, speed in knots and height in feet. Photo and film (built in step 6): saved in the Downloads folder.
-- **Not included**: sound, flying the plane yourself.
+- **Not included**: flying the plane yourself. Sound was left out at first and added as step 8.
 
 ## Technology and performance
 
@@ -122,6 +123,10 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 | `src/world/*.ts` | Materials, sky and light, ground, markings, buildings, vehicles, signs, countryside, road traffic |
 | `src/aircraft/*.ts` | Measurements of each type, plane geometry, liveries, moving parts |
 | `src/aircraft/build.worker.ts`, `src/world/photos.worker.ts` | Helpers beside the page: they build and paint the aircraft, and unpack the ground photos |
+| `src/view/graphics.ts` | Starts the 3D graphics, and starts them again after a reset of the graphics driver |
+| `src/sim/radio.ts`, `phrases.ts`, `callsigns.ts` | Who says what on the radio, and when |
+| `src/sound/*.ts` | Engines, tyres, wind, nature, and the player for the radio |
+| `scripts/bake-sounds.mjs`, `check-sound.mjs` | Makes the recordings once; writes scenes to sound files to check them |
 | `src/aircraft/paint.ts` | Brings the paint to the graphics chip: at once when an aircraft appears, otherwise in thin strips |
 | `src/film/recorder.ts`, `studio.ts` | One film frame or photo in full quality; MP4 export; the Photo and Film buttons |
 | `src/film/scenes.ts`, `player.ts` | The scenes of the finished film, and playing them frame by frame |
@@ -253,6 +258,7 @@ Data passed to the renderer for each plane: position, heading, pitch, roll, spee
 | 5 | Done; see `review/step5/index.html` |
 | 6 | Done and approved; see `review/step6/index.html` |
 | 7 | Done; see `review/step7/index.html` |
+| 8 | Sound and radio, added later: done, waiting for the user's ears |
 
 Measured in step 1 on this PC (Intel UHD 620, 1920 × 1080, 5 aircraft):
 
@@ -353,7 +359,33 @@ Results of step 7:
 - Watched from start to end: an arrival and a departure in each direction.
 - Checks: all 61 tests pass; every button and key works; all cameras in all lights; photo and film buttons; no errors in the browser.
 
-All steps of this plan are done. Ideas that were left out on purpose: sound, flying the aircraft yourself.
+After step 7 (2026-12-25):
+
+- **Stuck on "Starting"**, seen in Chrome after more than an hour: Windows had reset the graphics driver (LiveKernelEvent 141). The page started again, but Chrome refuses 3D for up to two minutes after such a loss, and the page did not notice. Now it says so, waits, and goes on by itself; after three resets in ten minutes it stops with a message (`src/view/graphics.ts`). Any other failure at the start is shown as well.
+- Checked in Chrome by crashing the graphics part of a separate test browser: one crash, two crashes with the real two-minute wait, three resets, a missing file. All 61 tests, every button, photo and film, and all cameras in all lights also pass in Chrome (`BROWSER=chrome` before a check script). Speed at sunset in Chrome: 35 to 60 fps.
+- Memory during four minutes at four times the speed: level at about 2.3 GB, so nothing piles up.
+
+Step 8, sound and radio (2026-12-25), asked for by the user:
+
+- **The radio tells the truth.** `src/sim/radio.ts` listens to the traffic simulation and works out each sentence at the moment it is spoken: check-in, landing and take-off clearances, exits, "hold short", crossings, pushback, taxi routes with the letters on the signs, go-arounds, runway changes. One conversation at a time; clearances first, and what has become too late is left out. Wording as in the United States (FAA order 7110.65), with "heavy" for the 767 and 787.
+- **Voices**: tower, ground and eight pilots; every flight keeps its voice. 1,020 short recordings were made once on this PC with the free voice model Kokoro, so no internet is needed. They sound like a radio only while they are played.
+- **Flight numbers** come from lists now, look like real ones, and leave out flights with a well-known accident.
+- **Engines are worked out live** from power, speed, direction and distance: exhaust, fan whine (real speed and number of blades of each type), the buzz at full power, reverse thrust, the falling pitch when an aircraft passes, tyres, and the small engine that supplies power at the gate.
+- **Also**: tyres touching down, landing gear, tugs and trucks with reversing beep, the bell of the jet bridge, wind, birds by day, crickets by night, the cabin and cockpit from inside, height calls ("fifty, forty, thirty"), "V1, rotate".
+- Buttons Sound (`M`) and Radio (`V`), and the spoken words as subtitles. Browsers allow sound only after the first click, so the page asks for one.
+- **Choppy sound**, noticed by the user and corrected: the browser had only 10 ms of sound in reserve, so there were up to 101 gaps in 30 seconds in views that are hard to draw. Now it has 60 ms, only the four loudest aircraft are worked out, and silent engines cost nothing. No gaps in any view since, even with three of the four processor cores busy. `npm run check:live -- speed` counts the gaps.
+
+The loop beside runway 09C (2026-12-26), noticed by the user: nobody used it. With traffic moving right no route led there at all; with traffic moving left only 5 of 132 landings did, and never a large plane. The page starts with traffic moving right, so 7 of 10 simulated viewers saw nobody there within an hour.
+
+- **New take-off route** `E2-off` for small and large passenger planes: taxiways A, M and B, back along the runway, round the loop, off from 09C. It has its own words on the radio ("back-taxi runway niner center, right at Lima").
+- **New hold line**, with signs and red stop bar, where taxiway B meets the runway, because planes enter there now. The drawing has none at this place.
+- The finished film keeps exactly the flights it was made with (`loopEvery: 0`).
+- `tests/loop.test.ts` checks both directions as the viewer gets them, from the moment the page opens. In ten simulated visits the first plane came to the loop after 6 to 10 minutes. Another 30 simulated hours, 593 landings and 147 trips to the loop, broke no rule.
+- **A called 787 comes sooner**: other landings used to take the places it was waiting for. With traffic moving left the typical wait went from 11 to 10 minutes; the longest of 60 tries, in both directions, was 14.
+- All 70 tests pass, every button works in Chrome, 41 to 60 fps by day, no gaps in the sound.
+- The same count showed three other drawn pieces that nobody uses: the angled exit from runway 1 (N), taxiway B to the right of the second crossing with its link to runway 1 (P), and the first curved exit from runway 2.
+
+Ideas that were left out on purpose: flying the aircraft yourself. Films have no sound yet.
 
 After each step I update `PLAN.md` and show pictures of the result.
 

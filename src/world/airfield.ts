@@ -9,7 +9,7 @@ const PAINT = { rough: 0.45, metal: 0.1 }, METAL = { rough: 0.42, metal: 0.6 }, 
 const ORANGE = '#e2561b', WHITE = '#eceeec', STEEL = '#a9aeb2', DARK = '#26292d';
 
 /** Letters of the taxiways, by the line a hold point lies on. */
-const LETTERS: Record<string, string> = { 'A-loop': 'A1', 'A1-r': 'A2', 'A2-r': 'A3', 'M-1': 'M', 'M-2': 'M', 'M-3l': 'M', N: 'N', 'P-top': 'P', 'P-bottom': 'P', 'R-1t': 'R', 'R-1b': 'R', 'R-2t': 'R', 'R-2b': 'R', R: 'R', C: 'C', L: 'L' };
+const LETTERS: Record<string, string> = { 'A-loop': 'A1', 'A1-r': 'A2', 'A2-r': 'A3', 'M-1': 'M', 'M-2': 'M', 'M-3l': 'M', N: 'N', 'P-top': 'P', 'P-bottom': 'P', 'R-1t': 'R', 'R-1b': 'R', 'R-2t': 'R', 'R-2b': 'R', R: 'R', C: 'C', L: 'L', 'B-e2f': 'B' };
 const plain = (n: string) => n;
 
 export interface Airfield { group: THREE.Group; /** Seconds since the last picture, and the way traffic moves: 1 = left to right. */ update(dt: number, dir: number): void }
@@ -20,7 +20,7 @@ export function airfield(s: Shape, signs: Signs): Airfield {
     const r = [...RUNWAYS].sort((a, b) => Math.abs(a.z - h.z) - Math.abs(b.z - h.z))[0]!, away = Math.sign(h.z - r.z), z = h.z + away * 2.5, face = (away * Math.PI) / 2;
     const text = `${plain(r.nameL)}-${plain(r.nameR)}`, letter = LETTERS[h.line] ?? 'A';
     for (const e of [-1, 1]) {
-      const x = h.x + e * (TAXI_WIDTH / 2 + 7), w = 4.6, l = 1.5;
+      const x = h.x + e * ((h.half ?? TAXI_WIDTH / 2) + 7), w = 4.6, l = 1.5;
       // whoever comes towards the runway reads the letter on the outer side
       const lx = x + e * (w / 2 + l / 2 + 0.06);
       s.add(box(x, 1.12, z - away * 0.17, w, 1.25, 0.3, 0.04), DARK, PAINT); s.add(box(lx, 1.12, z - away * 0.17, l, 1.25, 0.3, 0.04), DARK, PAINT);

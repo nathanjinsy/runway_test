@@ -1,6 +1,6 @@
 # Asset sources
 
-All files come from [Poly Haven](https://polyhaven.com) and are CC0 (free for any use, no credit required).
+Pictures come from [Poly Haven](https://polyhaven.com) and are CC0 (free for any use, no credit required).
 
 - Sky: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 - Sky: https://polyhaven.com/a/belfast_sunset_puresky
@@ -16,3 +16,6 @@ All files come from [Poly Haven](https://polyhaven.com) and are CC0 (free for an
 - Tree (rendered to flat pictures): https://polyhaven.com/a/tree_small_02
 - Tree (rendered to flat pictures): https://polyhaven.com/a/island_tree_01
 - Tree (rendered to flat pictures): https://polyhaven.com/a/island_tree_02
+- Birds: https://bigsoundbank.com/countryside-3-s1911.html (CC0)
+- Crickets: https://bigsoundbank.com/campaign-at-night-4-s1880.html (CC0)
+- Voices: spoken by the voice model Kokoro, https://huggingface.co/hexgrad/Kokoro-82M (Apache 2.0)

@@ -101,14 +101,14 @@ function arrivalCorners(way: ArrivalWay, stand: Stand | null): Corner[] {
 }
 /** Named after the wind direction and the runway: E = traffic moves right (east), W = left (west); -off = take-off. */
 export type ArrivalWay = 'E2' | 'E3' | 'W2' | 'W2-loop' | 'W3';
-export type DepartureWay = 'E1-off' | 'E1a-off' | 'E1b-off' | 'E3-off' | 'W1-off' | 'W1p-off' | 'W3-off';
+export type DepartureWay = 'E1-off' | 'E1a-off' | 'E1b-off' | 'E2-off' | 'E3-off' | 'W1-off' | 'W1p-off' | 'W3-off';
 export const ARRIVALS: Record<ArrivalWay, { dir: Dir; runway: RunwayId; /** Where the turn off the runway starts. */ exitX: number }> = {
   E2: { dir: 1, runway: 2, exitX: X_RIGHT - 80 }, E3: { dir: 1, runway: 3, exitX: 649 },
   W2: { dir: -1, runway: 2, exitX: -238 }, 'W2-loop': { dir: -1, runway: 2, exitX: -752 }, W3: { dir: -1, runway: 3, exitX: -1087 },
 };
 export const DEPARTURES: Record<DepartureWay, { dir: Dir; runway: RunwayId; cargo: boolean; wide: boolean }> = {
   'E1-off': { dir: 1, runway: 1, cargo: true, wide: true }, 'E1a-off': { dir: 1, runway: 1, cargo: true, wide: false }, 'E1b-off': { dir: 1, runway: 1, cargo: true, wide: false },
-  'E3-off': { dir: 1, runway: 3, cargo: false, wide: true },
+  'E2-off': { dir: 1, runway: 2, cargo: false, wide: true }, 'E3-off': { dir: 1, runway: 3, cargo: false, wide: true },
   'W1-off': { dir: -1, runway: 1, cargo: true, wide: true }, 'W1p-off': { dir: -1, runway: 1, cargo: true, wide: false }, 'W3-off': { dir: -1, runway: 3, cargo: true, wide: true },
 };
 function departureCorners(way: DepartureWay): Corner[] {
@@ -117,6 +117,8 @@ function departureCorners(way: DepartureWay): Corner[] {
     case 'E1-off': return [...link, [-1256, Z_TWA, 105], [-1256, R1, 78], [FAR, R1]];
     case 'E1a-off': return [...link, [-869, Z_TWA, 52], [-869, R1, 78], [FAR, R1]];
     case 'E1b-off': return [[-600, Z_LANE, 60], [-660, -345], [-716, Z_TWA, 52], [-519, Z_TWA, 52], [-519, R1, 78], [FAR, R1]];
+    // no taxiway leads to the left end of runway 2: back along the runway, round the loop, and off, as the arrow in the sketch shows
+    case 'E2-off': return [[-333, Z_LANE, 52], [-333, Z_TWA, 52], [X_CENTRE, Z_TWA, 55], [X_CENTRE, Z_TWB, 52], [-262, Z_TWB, 84], [-405, R2, 150], [-826, R2, 74], [-826, 182, 70], [-1262, 182, 90], [-1262, R2, 78], [FAR, R2]];
     case 'E3-off': return [[-333, Z_LANE, 52], [-333, Z_TWA, 52], [X_CENTRE, Z_TWA, 55], [X_CENTRE, Z_TWC, 52], [-1165, Z_TWC, 92], [-1165, R3, 78], [FAR, R3]];
     case 'W1-off': return [[815, Z_LANE, 84], [815, Z_TWA, 40], [X_RIGHT, Z_TWA, 115], [X_RIGHT, R1, 80], [-FAR, R1]];
     case 'W1p-off': return [[815, Z_LANE, 84], [815, Z_TWA, 48], [718, Z_TWA, 48], [718, R1, 74], [-FAR, R1]];
@@ -198,7 +200,12 @@ function divide(track: Track, from: number, to: number, spec: Spec, circleS = In
   for (let i = 1; i < entries.length; i++) {
     const e = entries[i]!, runway = isRunway(e.block);
     if (e.block.startsWith('S')) continue; // the stand is already reserved
-    let s = e.a - (runway ? HOLD_DISTANCE - RUNWAY_ZONE + spec.overhang + 2 : spec.overhang + 7);
+    let s = e.a - spec.overhang - 7;
+    if (runway) { // the nose stays a little behind the hold line, also where the taxiway meets the runway at an angle
+      const { z } = runwayOf(Number(e.block[1]) as RunwayId); let nose = e.a;
+      while (nose > from && Math.abs(track.pz(nose) - z) <= HOLD_DISTANCE + 1) nose--;
+      s = nose - spec.overhang;
+    }
     if (entries[i - 1]!.block.startsWith('P') && e.block.startsWith('L')) s = Math.min(s, circleS); // leaving a turning circle
     if (s <= from + 1 || (stops.length && s <= stops[stops.length - 1]!.s + 1)) continue;
     // never wait with the tail still on a runway
@@ -287,7 +294,9 @@ export function departureRoute(way: DepartureWay, spec: Spec, stand: Stand): Out
   return cached(`D ${way} ${spec.id} ${stand.id}`, () => {
     const { dir, runway } = DEPARTURES[way], rz = runwayOf(runway).z, corners = departureCorners(way);
     return outward(stand, dir, spec, stand.way ? corners.slice(2) : corners, runway, (track) => {
-      const onRunway = firstS(track, 0, (x, z) => Math.abs(z - rz) < 0.05 && Math.abs(x) < 1300);
+      // the last turn onto the runway, because some roll back along it first
+      let onRunway = firstS(track, 0, (x) => x * dir > 1250);
+      while (Math.abs(track.pz(onRunway - 1) - rz) < 0.05) onRunway--;
       return { lineupS: onRunway + spec.wheelbase * 2.2, endS: track.length - 5, last: firstS(track, onRunway + 10, (x) => Math.abs(x) > 1400) };
     });
   }) as OutRoute;

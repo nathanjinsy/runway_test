@@ -81,7 +81,7 @@ export function createLights(): LampSet {
     fixtures.push([x, 0, z, 4]);
   }
   // stop bars shine only towards aircraft that come from the taxiway, not towards those leaving the runway
-  HOLDS.forEach((h, i) => { const r = [...RUNWAYS].sort((p, q) => Math.abs(p.z - h.z) - Math.abs(q.z - h.z))[0]!, away = Math.sign(h.z - r.z); for (let k = -6; k <= 6; k++) lamp(h.x - Math.sin(h.a) * k * 2.5, 0.05, h.z + Math.cos(h.a) * k * 2.5, RED, 0.5, away, 0, 10 + i); });
+  HOLDS.forEach((h, i) => { const r = [...RUNWAYS].sort((p, q) => Math.abs(p.z - h.z) - Math.abs(q.z - h.z))[0]!, away = Math.sign(h.z - r.z), n = Math.floor(((h.half ?? TAXI_WIDTH / 2) - 2.5) / 2.5); for (let k = -n; k <= n; k++) lamp(h.x - Math.sin(h.a) * k * 2.5, 0.05, h.z + Math.cos(h.a) * k * 2.5, RED, 0.5, away, 0, 10 + i); });
 
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

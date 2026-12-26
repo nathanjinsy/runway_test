@@ -1,4 +1,4 @@
-// Starts the installed Edge and a small local file server that only this script uses.
+// Starts the installed Edge (or Chrome, with BROWSER=chrome) and a small local file server that only this script uses.
 import http from 'node:http';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -35,4 +35,5 @@ export async function localServer(roots, blobs = {}, onSave = () => {}) {
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
-export const launchEdge = (opts = {}) => chromium.launch({ channel: 'msedge', args: GPU_ARGS, ...opts });
+/** The page may make sound without a click, but nothing comes out of the loudspeakers. */
+export const launchEdge = (opts = {}) => chromium.launch({ channel: process.env.BROWSER === 'chrome' ? 'chrome' : 'msedge', ...opts, args: [...(opts.args ?? GPU_ARGS), '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });

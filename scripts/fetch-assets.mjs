@@ -79,8 +79,10 @@ if (import.meta.main) {
   }));
   await writeFile(path.join(out, 'SOURCES.md'), [
     '# Asset sources', '',
-    'All files come from [Poly Haven](https://polyhaven.com) and are CC0 (free for any use, no credit required).', '',
-    ...jobs.map(([k, fn]) => `- ${fn === sky ? 'Sky' : fn === tree ? 'Tree (rendered to flat pictures)' : 'Material'}: https://polyhaven.com/a/${k}`), '',
+    'Pictures come from [Poly Haven](https://polyhaven.com) and are CC0 (free for any use, no credit required).', '',
+    ...jobs.map(([k, fn]) => `- ${fn === sky ? 'Sky' : fn === tree ? 'Tree (rendered to flat pictures)' : 'Material'}: https://polyhaven.com/a/${k}`),
+    // made by bake-sounds.mjs
+    '- Birds: https://bigsoundbank.com/countryside-3-s1911.html (CC0)', '- Crickets: https://bigsoundbank.com/campaign-at-night-4-s1880.html (CC0)', '- Voices: spoken by the voice model Kokoro, https://huggingface.co/hexgrad/Kokoro-82M (Apache 2.0)', '',
   ].join('\n'));
   console.log(`done in ${((Date.now() - t) / 1000).toFixed(0)} s`);
 }
