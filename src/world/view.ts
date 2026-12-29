@@ -10,10 +10,10 @@ export class View {
     [0, 1, 2, 3, 5].forEach((k, i) => { const { normal: n, constant } = this.frustum.planes[k]!; this.p.set([n.x, n.y, n.z, constant], i * 4); });
     return this;
   }
-  /** Is anything within `r` metres of this point of the ground in the picture? */
-  sees(x: number, z: number, r: number): boolean {
+  /** Is anything within `r` metres of this point in the picture? Without a height it is a point of the ground. */
+  sees(x: number, z: number, r: number, y = 0): boolean {
     const p = this.p;
-    for (let i = 0; i < 20; i += 4) if (p[i]! * x + p[i + 2]! * z + p[i + 3]! < -r) return false;
+    for (let i = 0; i < 20; i += 4) if (p[i]! * x + p[i + 1]! * y + p[i + 2]! * z + p[i + 3]! < -r) return false;
     return true;
   }
 }

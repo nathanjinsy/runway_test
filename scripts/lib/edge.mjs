@@ -31,6 +31,7 @@ export async function localServer(roots, blobs = {}, onSave = () => {}) {
       res.statusCode = 404; res.end();
     } catch { res.statusCode = 404; res.end(); }
   });
+  server.keepAliveTimeout = 120000; // a busy page may ask for the next file much later, on the same line
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }

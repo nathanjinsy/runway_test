@@ -3,7 +3,7 @@
  * from parts that end at a comma or a full stop, as people on the radio speak. Every part exists as a recording for every voice that needs it.
  */
 import { ALL_CALLSIGNS, callsign } from './callsigns';
-import { DEPARTURES, runwayOf, type ArrivalWay, type DepartureWay, type Dir, type RunwayId } from './routes';
+import { ARRIVALS, DEPARTURES, runwayOf, type ArrivalWay, type DepartureWay, type Dir, type RunwayId } from './routes';
 import type { Stand } from './layout';
 
 /** `say` is what the voice reads, `show` what the screen shows. */
@@ -21,7 +21,7 @@ export const runwayName = (id: RunwayId, dir: Dir) => (dir === 1 ? runwayOf(id).
 const rwy = (id: RunwayId, dir: Dir) => { const n = runwayName(id, dir); return `${n.slice(0, 2).replace(/^0/, '').split('').map((d) => DIGITS[Number(d)]).join(' ')} ${SIDE[n[2]!]}`; };
 
 /** Where a landing leaves its runway, and where it crosses the others. */
-export const EXITS: Record<ArrivalWay, string> = { E2: 'R', E3: 'R', W2: 'B', 'W2-loop': 'L', W3: 'C' };
+export const EXITS: Record<ArrivalWay, string> = { E1: 'R', W1: 'A3', E2: 'R', E3: 'R', W2: 'B', 'W2-loop': 'L', W3: 'C' };
 /** The way to the runway, and the runway entrance if it is not at the end. */
 const TAXI: Record<DepartureWay, { via: readonly string[]; at?: string; hold?: RunwayId }> = {
   'E1-off': { via: ['A'] }, 'E1a-off': { via: ['A'], at: 'A2' }, 'E1b-off': { via: ['A'], at: 'A3' }, 'E2-off': { via: ['A', 'M', 'B'], hold: 1 }, 'E3-off': { via: ['A', 'M', 'C'], hold: 1 },
@@ -44,6 +44,12 @@ const spell = (n: number, digits: number) => String(n).padStart(digits, '0').spl
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const both = (say: (r: string) => string, show = say) => (id: RunwayId, dir: Dir) => part(say(rwy(id, dir)), show(runwayName(id, dir)));
 
+/** Which way an aircraft flies round the airport to land again: towards the runway from its left or its right side. */
+export const CIRCUITS = { E1: 'left', W1: 'right', E3: 'right', W3: 'left' } as const;
+type Back = keyof typeof CIRCUITS;
+/** Pilots count the engines from the left. */
+const ENGINE = { [-1]: ['one', '1'], 1: ['two', '2'] } as const;
+
 /** What the two controllers say. */
 export const ATC = {
   runway: both((r) => `runway ${r},`),
@@ -55,7 +61,11 @@ export const ATC = {
   climb: part('fly runway heading, climb and maintain three thousand.', 'fly runway heading, climb and maintain 3,000.'),
   exit: (way: ArrivalWay) => { const s = way[0] === 'E' ? 'left' : 'right'; return part(`turn ${s} at ${taxiway(EXITS[way])},`, `turn ${s} at ${EXITS[way]},`); },
   holdShort: both((r) => `hold short of runway ${r}.`),
-  landing: part('traffic on final.'), busy: part('traffic on the runway.'),
+  climbLow: part('climb and maintain one thousand five hundred.', 'climb and maintain 1,500.'),
+  traffic: (way: Back) => { const { runway, dir } = ARRIVALS[way]; return part(`make ${CIRCUITS[way]} traffic, runway ${rwy(runway, dir)}.`, `make ${CIRCUITS[way]} traffic, runway ${runwayName(runway, dir)}.`); },
+  onTheWay: part('roger, emergency vehicles are on the way,'), souls: part('say souls on board, and fuel remaining.', 'say souls on board and fuel remaining.'),
+  standing: part('Emergency vehicles are standing by.'), withYou: part('roger, the fire crew is with you.'), noFire: part('the fire crew sees no fire, and no leaks,', 'the fire crew sees no fire and no leaks,'),
+  landing: part('traffic on final.', 'Traffic on final.'), busy: part('traffic on the runway.', 'Traffic on the runway.'),
   cross: (id: RunwayId, dir: Dir, at: string, more: boolean) => part(`cross runway ${rwy(id, dir)} at ${taxiway(at)}${more ? ',' : '.'}`, `cross runway ${runwayName(id, dir)} at ${at}${more ? ',' : '.'}`),
   ground: part('contact ground, point niner.', 'contact ground, 121.9.'),
   backTaxi: part('back-taxi runway two seven center, left at Bravo.', 'back-taxi runway 27C, left at B.'),
@@ -78,6 +88,10 @@ export const PILOT = {
   tower: part('Tower,'), groundCall: part('Ground,'),
   final: part('four mile final,'), runway: both((r) => `runway ${r}.`), continue: part('Continue,'),
   land: both((r) => `Cleared to land, runway ${r},`), takeOff: both((r) => `Cleared for takeoff, runway ${r},`),
+  climbLow: part('one thousand five hundred,', '1,500,'), traffic: (way: Back) => { const { runway, dir } = ARRIVALS[way], side = cap(CIRCUITS[way]); return part(`${side} traffic, runway ${rwy(runway, dir)},`, `${side} traffic, runway ${runwayName(runway, dir)},`); },
+  mayday: part('Mayday, mayday, mayday,'), birds: (side: -1 | 1) => part(`bird strike, number ${ENGINE[side][0]} engine has failed,`, `bird strike, number ${ENGINE[side][1]} engine has failed,`), comingBack: part('we need to return.'),
+  souls: (small: boolean) => (small ? part('One hundred fifty-eight souls,', '158 souls,') : part('Two hundred four souls,', '204 souls,')), fuel: part('two hours of fuel,'),
+  look: (side: -1 | 1) => part(`we are stopping on the runway, please check the number ${ENGINE[side][0]} engine.`, `we are stopping on the runway, please check the number ${ENGINE[side][1]} engine.`), thanks: part('Good news, thank you,'),
   goingAround: part('going around.'), around: part('Going around,'), climb: part('runway heading, three thousand,', 'runway heading, 3,000,'),
   exit: (way: ArrivalWay) => { const s = way[0] === 'E' ? 'Left' : 'Right'; return part(`${s} at ${taxiway(EXITS[way])},`, `${s} at ${EXITS[way]},`); },
   holdShort: both((r) => `hold short runway ${r},`), holding: both((r) => `holding short runway ${r},`), ready: part('ready.'),
@@ -100,6 +114,7 @@ export type Voice = (typeof VOICES)[number];
 /** Each flight has a voice of its own that stays the same. */
 export const voiceOf = (n: number): Voice => `pilot${(n * 7 + Math.floor(n / 10)) % 8}` as Voice;
 
+const BACK = Object.keys(CIRCUITS) as Back[];
 /** Everything each voice has to be able to say. */
 export function script(stands: readonly Stand[], arrivals: readonly ArrivalWay[], departures: readonly DepartureWay[]): Record<Voice, string[]> {
   const out = Object.fromEntries(VOICES.map((v) => [v, new Set<string>()])) as Record<Voice, Set<string>>;
@@ -111,7 +126,7 @@ export function script(stands: readonly Stand[], arrivals: readonly ArrivalWay[]
   }
   for (const d of dirs) { for (const id of ids) add('tower', ATC.runway(id, d)); for (const w of WINDS[d]) add('tower', ATC.wind(w), ATC.windNow(w)); add('tower', ATC.change(d)); add('ground', ATC.expect(1, d), ATC.expect(3, d)); }
   add('ground', ATC.expect(2, 1));
-  add('tower', ATC.continue, ATC.land, ATC.takeOff, ATC.goAround, ATC.roger, ATC.climb, ...arrivals.map(ATC.exit), ATC.landing, ATC.busy, ATC.ground, ATC.backTaxi, ATC.backTaxiOut, ATC.departure, ATC.attention);
+  add('tower', ATC.continue, ATC.land, ATC.takeOff, ATC.goAround, ATC.roger, ATC.climb, ...arrivals.map(ATC.exit), ATC.landing, ATC.busy, ATC.ground, ATC.backTaxi, ATC.backTaxiOut, ATC.departure, ATC.attention, ATC.climbLow, ...BACK.map(ATC.traffic), ATC.onTheWay, ATC.souls, ATC.standing, ATC.withYou, ATC.noFire);
   add('ground', ATC.push, ATC.pushOnly, ...departures.flatMap((w) => [ATC.runwayAt(w), ATC.taxi(w)]), ATC.toPad, ...stands.flatMap((s) => [ATC.taxiTo(s), ...(s.kind === 'passenger' ? [ATC.occupied(s), ATC.open(s)] : [])]));
   for (const c of ALL_CALLSIGNS) { const n = callsign(c.livery, c.n, c.heavy).say; add(voiceOf(c.n), part(`${n},`), part(`${n}.`)); }
   for (const v of VOICES.slice(2)) {
@@ -123,6 +138,7 @@ export function script(stands: readonly Stand[], arrivals: readonly ArrivalWay[]
       add(v, PILOT.clear(1, d));
     }
     add(v, PILOT.takeOff(2, 1), PILOT.backTaxiOut);
+    add(v, PILOT.climbLow, ...BACK.map(PILOT.traffic), PILOT.mayday, ...([-1, 1] as const).flatMap((s) => [PILOT.birds(s), PILOT.look(s)]), PILOT.comingBack, PILOT.souls(true), PILOT.souls(false), PILOT.fuel, PILOT.thanks, PILOT.land(1, 1), PILOT.land(1, -1));
     add(v, PILOT.tower, PILOT.groundCall, PILOT.final, PILOT.continue, PILOT.goingAround, PILOT.around, PILOT.climb, ...arrivals.map(PILOT.exit), PILOT.ready, PILOT.ground, PILOT.backTaxi, PILOT.departure,
       ...stands.flatMap((s) => [PILOT.at(s), PILOT.to(s)]), PILOT.toPad, PILOT.toGate, PILOT.push, PILOT.pushing, PILOT.taxi, ...departures.flatMap((w) => PILOT.taxiing(w)));
   }

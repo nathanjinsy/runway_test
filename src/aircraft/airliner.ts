@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { atmospheric } from '../world/atmosphere';
 import { lampMaterial } from '../world/lights';
-import { COAT, unpack, type Detail, type MaterialName, type PackedShapes, type Shapes } from './build';
+import { COAT, COWL, foilsOf, unpack, type Detail, type MaterialName, type PackedShapes, type Shapes } from './build';
 import type { Done, Job, Pictures } from './build.worker';
 import { LIVERIES, type LiveryId } from './livery';
 import { Paint, type Picture } from './paint';
@@ -13,6 +13,8 @@ export interface AircraftPose {
   gear: number; flaps: number; spoilers: number; fan: number; steer: number; lights: number; landing: number; elevator: number; rudder: number; aileron: number;
   /** Thrust reversers open. */
   reverse: number;
+  /** An engine that has failed: -1 = left, 1 = right. Its fan only turns with the wind, and its reverser stays shut. */
+  failed?: -1 | 0 | 1;
   /** How far the main legs are pressed in; 0.6 is standing still. */
   squat: number;
   /** The nose leg carries no weight. */
@@ -46,7 +48,7 @@ export interface Aircraft {
 // ---------------------------------------------------------------- paint and materials
 
 const plain = (color: THREE.ColorRepresentation, roughness: number, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) => atmospheric(new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }), undefined, 'plain');
-const glossy = (color: THREE.ColorRepresentation, roughness: number) => atmospheric(new THREE.MeshPhysicalMaterial({ color, roughness, clearcoat: 0.6, clearcoatRoughness: 0.05 }), undefined, 'paint3');
+const glossy = (color: THREE.ColorRepresentation, roughness: number, map?: THREE.Texture) => atmospheric(new THREE.MeshPhysicalMaterial({ color: map ? '#ffffff' : color, roughness, clearcoat: 0.6, clearcoatRoughness: 0.05, ...(map ? { map } : {}) }), undefined, map ? 'paint4' : 'paint3');
 /** `logo`: lit by the small lamps on the tailplane that show the airline's tail at night. */
 const painted = (m: { color: THREE.Texture; orm: THREE.Texture }, extra: THREE.MeshPhysicalMaterialParameters = {}, logo = false) => atmospheric(new THREE.MeshPhysicalMaterial({
   map: m.color, roughnessMap: m.orm, metalnessMap: m.orm, roughness: 1, metalness: 1, clearcoat: 0.55, clearcoatRoughness: 0.06, ...extra,
@@ -85,8 +87,36 @@ type Kit = Shapes;
 const kits = new Map<string, Kit>();
 /** The 737 of some airlines has wing tips with a second, lower blade. */
 const splitOf = (type: TypeId, id: LiveryId) => !!LIVERIES[id].split && type === 'b738';
-/** Both forms of the freighter have the wings of the 767. */
-const greyOf = (type: TypeId): TypeId => (type === 'b763fw' ? 'b763' : type);
+/** Both forms of the freighter have the wings of the 767, and every 737 MAX has the wings and the fin of the 737-800. */
+const MAX: ReadonlySet<TypeId> = new Set(['b37m', 'b38m', 'b39m']);
+const greyOf = (type: TypeId): TypeId => (type === 'b763fw' ? 'b763' : MAX.has(type) ? 'b738' : type), finOf = (type: TypeId): TypeId => (MAX.has(type) ? 'b738' : type);
+
+/** Small pictures that few airlines have: writing on the engines, coloured wing tips, and a ridge in several colours. */
+function picture(w: number, h: number, draw: (g: OffscreenCanvasRenderingContext2D) => void): THREE.Texture {
+  const c = new OffscreenCanvas(w, h), g = c.getContext('2d')!; draw(g);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const engineMap = (color: string, words: readonly (readonly [string, string])[]) => picture(1536, 1024, (g) => {
+  g.fillStyle = color; g.fillRect(0, 0, 1536, 1024); g.font = '900 100px "Segoe UI", Arial, sans-serif'; g.textBaseline = 'middle';
+  // 2.6 m of writing on a cover of 3.7 m; both sides of the engine read from left to right
+  const wide = words.reduce((s, [t]) => s + g.measureText(t).width, 0), long = (2.55 / COWL) * 1536, from = (0.66 / COWL) * 1536;
+  for (const side of [-1, 1]) {
+    g.save(); g.translate(side < 0 ? from : from + long, side < 0 ? 1024 * 0.735 : 1024 * 0.265); if (side > 0) g.rotate(Math.PI); g.scale(long / wide, (long / wide) * 0.84);
+    let x = 0; for (const [t, ink] of words) { g.fillStyle = ink; g.fillText(t, x, 0); x += g.measureText(t).width; } g.restore();
+  }
+});
+/** `at` gives the colour for a place on the raised wing tip: along the chord from front to rear, and from its root to its end, 0 to 1. */
+function tipMap(type: TypeId, at: (chord: number, up: number) => string): THREE.Texture {
+  // the tips are painted as seen from above, on the map of the wing: 4 m long and 2 m wide around the tip, repeated for the lower side
+  const d = TYPES[type], { wing } = foilsOf(d), [wx, ww, wh] = d.maps.wing, first = d.wing.stations.length - 1, n = 256, end = wing.sections[wing.n]!.le, z0 = 16.2, x0 = end[0] - 1.1, span = wing.sections.slice(first).map((s) => s.le[2]);
+  const t = picture(n, n, (g) => { for (let j = 0; j < n; j++) {
+    const z = z0 + (2 * (j + 0.5)) / n; let i = 0; while (i < span.length - 2 && span[i + 1]! < z) i++;
+    const k = Math.min(1, Math.max(0, i + (z - span[i]!) / (span[i + 1]! - span[i]!)) / (span.length - 1)), s = wing.at(Math.min(wing.n - 1e-6, first + k * (span.length - 1)));
+    for (let q = 0; q < n; q++) { const x = x0 + (4 * (q + 0.5)) / n; g.fillStyle = at(Math.min(1, Math.max(0, (s.le[0] - x) / s.chord)), k); g.fillRect(q, n - 1 - j, 1, 1); }
+  } });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(ww / 4, (wh * 2) / 2); t.offset.set((wx - x0) / 4, -z0 / 2); return t;
+}
+const ridgeMap = (stops: readonly (readonly [number, string])[]) => picture(256, 4, (g) => stops.forEach(([from, c]) => { g.fillStyle = c; g.fillRect(from * 256, 0, 256, 4); }));
 
 /**
  * Has all kinds of aircraft built and painted beside the page. Returns, for each kind, a promise that is kept when `createAirliner`
@@ -101,7 +131,7 @@ export function prepareAircraft(kinds: readonly (readonly [TypeId, LiveryId])[],
   const wanted = kinds.map(([type, id]) => {
     const body = (t: TypeId, l: LiveryId) => once(`body ${t} ${l}`, () => ({ what: 'body', type: t, livery: l, relief: first.get(t) === l, sharpness }));
     // windows and panel lines are the same in every livery, so they are painted only once per type
-    return Promise.all([once(`shapes ${type} ${splitOf(type, id)}`, () => ({ what: 'shapes', type, split: splitOf(type, id) })), body(type, id), body(type, first.get(type)!), once(`fin ${type} ${id}`, () => ({ what: 'fin', type, livery: id })), once(`grey ${greyOf(type)}`, () => ({ what: 'grey', type: greyOf(type) }))]);
+    return Promise.all([once(`shapes ${type} ${splitOf(type, id)}`, () => ({ what: 'shapes', type, split: splitOf(type, id) })), body(type, id), body(type, first.get(type)!), once(`fin ${finOf(type)} ${id}`, () => ({ what: 'fin', type: finOf(type), livery: id })), once(`grey ${greyOf(type)}`, () => ({ what: 'grey', type: greyOf(type) }))]);
   });
   const all = wanted.map(async (w, i) => { const [type, id] = kinds[i]!, [shapes, body, relief, fin, grey] = await w; assemble(type, id, shapes.shapes!, { ...relief.pictures!, color: body.pictures!.color! }, fin.pictures!, grey.pictures!); });
   void Promise.allSettled(all).then(() => helpers.end());
@@ -129,7 +159,7 @@ function assemble(type: TypeId, id: LiveryId, packed: PackedShapes, body: Pictur
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uInside;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vec3(1.0, 0.80, 0.52) * texture2D(roughnessMap, vRoughnessMapUv).r * uInside.x;');
   }, 'skin');
-  const coat: Coat = { skin, fin: painted(flat(fin.color!, fin.orm!), {}, true), nacelle: glossy(l.engine, 0.3), tip: glossy(l.tip, 0.32), ridge: glossy(l.ridge ?? l.base, 0.3) };
+  const coat: Coat = { skin, fin: painted(flat(fin.color!, fin.orm!), {}, true), nacelle: glossy(l.engine, 0.3, l.engineText && engineMap(l.engine, l.engineText)), tip: glossy(l.tip, 0.32, l.tipBands && tipMap(type, l.tipBands)), blade2: glossy(l.blade ?? l.tip, 0.32), ridge: typeof l.ridge === 'object' ? glossy(l.base, 0.3, ridgeMap(l.ridge)) : glossy(l.ridge ?? l.base, 0.3) };
   const known = forms.get(packed);
   if (known) {
     // same shapes, other paint
@@ -167,7 +197,7 @@ export function createAirliner(type: TypeId, livery: LiveryId): Aircraft {
   body.add(points);
 
   const pose: AircraftPose = { ...PARKED };
-  let detail: Detail = 0, spin = 0, roll = 0, clock = Math.random() * 3;
+  let detail: Detail = 0; const spin = { '1': 0, '-1': 0 }, reverse = (side: number) => (pose.failed === side ? 0 : pose.reverse); let roll = 0, clock = Math.random() * 3;
   const turn = (o: THREE.Object3D, name: string, angle: number) => o.quaternion.setFromAxisAngle(kit.hinges[name]!.axis, angle);
   const moveTo = (o: THREE.Object3D, name: string, x: number, y: number, z = 0) => o.position.copy(kit.hinges[name]!.home).add(shift.set(x, y, z));
   const legLift = () => (0.6 - pose.squat) * d.gear.travel;
@@ -183,12 +213,12 @@ export function createAirliner(type: TypeId, livery: LiveryId): Aircraft {
         case 'flap': turn(o, name, p.flaps * rad(35)); moveTo(o, name, -0.62 * k * p.flaps, -0.13 * k * p.flaps); break;
         case 'slat': { const e = Math.min(1, p.flaps * 1.6); turn(o, name, -e * 0.38); moveTo(o, name, 0.24 * k * e, -0.17 * k * e, 0.24 * k * e * sweep * side * 0.6); break; }
         case 'spoiler': turn(o, name, -p.spoilers * rad(which === '0' ? 50 : 46) - (which === '1' ? Math.max(0, p.aileron * side) * 0.12 : 0)); break;
-        case 'bay': o.visible = (which === 'reverser' ? p.reverse : p.spoilers) > 0.03; break;
+        case 'bay': o.visible = (which === 'reverser' ? reverse(side) : p.spoilers) > 0.03; break;
         case 'aileron': turn(o, name, side * p.aileron * 0.35 + p.flaps * 0.08); break;
         case 'elevator': turn(o, name, -p.elevator * 0.4); break;
         case 'rudder': turn(o, name, p.rudder * 0.4); break;
-        case 'fan': o.rotation.x = spin; break;
-        case 'reverser': o.position.x = -0.78 * p.reverse; break;
+        case 'fan': o.rotation.x = spin[side > 0 ? '1' : '-1']; break;
+        case 'reverser': o.position.x = -0.78 * reverse(side); break;
         case 'gear': o.visible = p.gear > 0.02; o.rotation.set(side * up * 1.5, 0, side === 0 ? up * 1.75 : 0); break;
         case 'steer': o.rotation.y = p.steer; break;
         // the wheels stay on the ground while the body sinks onto the legs
@@ -215,9 +245,9 @@ export function createAirliner(type: TypeId, livery: LiveryId): Aircraft {
     },
     setPose(p) { Object.assign(pose, p); apply(); },
     update(dt, speed) {
-      spin += pose.fan * dt * 60; roll += speed * dt; clock += dt;
+      for (const s of ['1', '-1'] as const) spin[s] += (pose.failed === Number(s) ? Math.min(0.14, speed / 460) : pose.fan) * dt * 60; roll += speed * dt; clock += dt;
       const parts = levels[detail]!.parts;
-      for (const s of ['1', '-1']) { const f = parts.get(`fan ${s}`); if (f) f.rotation.x = spin; }
+      for (const s of ['1', '-1'] as const) { const f = parts.get(`fan ${s}`); if (f) f.rotation.x = spin[s]; }
       if (pose.gear > 0.02 && detail === 0) for (const [name, o] of levels[0]!.list) if (name.startsWith('roll')) o.rotation.z = -roll / (name === 'roll nose' ? d.gear.noseRadius : d.gear.radius);
       // a red blink every second, and a white double flash
       const running = pose.lights > 0.5 ? 1 : 0, b = clock % 1.05, w = (clock + 0.4) % 1.3;

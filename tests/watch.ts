@@ -19,7 +19,7 @@ export function outline(x: number, z: number, heading: number, spec: Spec): Seg[
   const l = at(-spec.wheelbase * 0.4, -spec.span / 2), r = at(-spec.wheelbase * 0.4, spec.span / 2);
   return [[...nose, ...tail], [...root, ...l], [...root, ...r]];
 }
-function pointSeg(px: number, pz: number, [ax, az, bx, bz]: Seg): number {
+export function pointSeg(px: number, pz: number, [ax, az, bx, bz]: Seg): number {
   const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
   return Math.hypot(px - ax - dx * t, pz - az - dz * t);
 }

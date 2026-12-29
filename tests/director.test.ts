@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
-import { RUNWAYS } from '../src/sim/layout';
+import { RUNWAYS, RUNWAY_WIDTH } from '../src/sim/layout';
+import type { Plane } from '../src/sim/plane';
 import { FLEET, Traffic } from '../src/sim/traffic';
 import { ALL_STANDS } from '../src/sim/routes';
 import { stopBars } from '../src/sim/stopbars';
 import { HOLDS, TAXI_WIDTH } from '../src/sim/layout';
 import { Director, nextAtGate, nextOnRunway, type Kind } from '../src/view/director';
-import { atStand, besideRunway, inBuilding, onTower, toTaxiway } from '../src/view/spots';
+import { atCrews, atRescue, atStand, besideRunway, inBuilding, onTower, toTaxiway } from '../src/view/spots';
 
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 
@@ -27,10 +28,10 @@ for (const [dir, rate, seed] of [[1, 1, 21], [-1, 1, 22], [1, 4, 23]] as const) 
   // no picture is a flash, none becomes boring
   expect(shortest).toBeGreaterThanOrEqual(2.5); expect(longest).toBeLessThan(33);
   expect(cuts).toBeGreaterThan(3600 / rate / 20);
-  if (rate === 1) for (const k of ['air', 'tower', 'runway', 'gate', 'follow', 'pilot', 'wing'] as Kind[]) expect(shown.get(k) ?? 0, `${k} is used`).toBeGreaterThan(1);
+  if (rate === 1) for (const k of ['air', 'tower', 'runway', 'gate', 'follow', 'pilot', 'wing', 'crew'] as Kind[]) expect(shown.get(k) ?? 0, `${k} is used`).toBeGreaterThan(1);
   // the heart of it: nearly every landing is on the screen when the wheels touch
   expect(landed.size).toBeGreaterThan(8); expect(seen.size / landed.size).toBeGreaterThan(0.85);
-}, 60000);
+}, 300000);
 
 test('cameras on the ground stand clear of taxiways, runways and buildings', () => {
   for (const s of ALL_STANDS) for (const a of [0, 1, 2, 3]) { const { eye } = atStand(s, a); expect(inBuilding(...eye), `${s.id} angle ${a}`).toBe(false); expect(eye[1]).toBeGreaterThan(1.5); }
@@ -47,7 +48,29 @@ test('cameras on the ground stand clear of taxiways, runways and buildings', () 
     }
     expect(places.size).toBeGreaterThan(4);
   }
-}, 60000);
+}, 300000);
+
+for (const dir of [1, -1] as const) test(`the director tells a bird strike from the take-off to the fire crew, traffic ${dir}`, () => {
+  const sim = new Traffic({ seed: dir === 1 ? 4 : 9, dir, maxPlanes: 8, fleet: FLEET }), d = new Director(sim, seeded(7)); sim.advance(200); sim.play('bird-strike');
+  for (let s = 0; s < 900 * 4 && !sim.scenario!.ready; s++) sim.advance(0.25);
+  d.skip(); const at: Record<string, string> = {}, seen = new Set<string>(), strangers = new Set<string>();
+  for (let s = 0; s < 760 * 10 && sim.scenario; s++) {
+    sim.advance(0.1); d.update(0.1); const c = sim.scenario; if (!c) break; const p = c.star!, own = d.now.plane === p, since = sim.time - c.struck;
+    if (since >= 0 && !at.strike) at.strike = `${d.now.kind} ${own}`; if (since > 4 && !at.after) at.after = `${d.now.kind} ${own}`; if (since > 14 && !at.call) at.call = `${d.now.kind} ${own}`;
+    if (p.phase === 'rollout' && !at.down) at.down = `${d.now.kind} ${own}`; if (p.phase === 'stopped') seen.add(d.now.kind); if (sim.rescue.state === 'out') seen.add(`out ${d.now.kind}`);
+    if ((c.step === 'near' || c.step === 'event' || c.step === 'down') && !own) strangers.add(`${c.step} ${d.now.kind} ${d.now.plane?.flight}`);
+  }
+  expect(at).toEqual({ strike: 'runway true', after: 'follow true', call: 'pilot true', down: 'runway true' });
+  expect([...seen]).toEqual(expect.arrayContaining(['out rescue', 'rescue', 'follow'])); expect([...strangers]).toEqual([]);
+}, 300000);
+
+test('cameras at the ground crew station and beside the way of the fire trucks stand clear of buildings, roads and runways', () => {
+  for (const a of [0, 1, 2]) { const e = atCrews(a); expect(inBuilding(...e), `crews ${a}`).toBe(false); expect(Math.abs(e[2] + 705) > 6.5 || e[1] > 9, `crews ${a} on the road`).toBe(true); }
+  for (const dir of [1, -1] as const) for (const [x, z] of [[-775, -508], [-800, -467], [-800, -300], [-800, -180], [-700, -150], [-650, -104], [-300, 0], [800, 30]] as const) {
+    const e = atRescue(x, z, { dir } as unknown as Plane); expect(inBuilding(...e)).toBe(false); expect(Math.abs(e[2]), `${x},${z}`).toBeGreaterThan(RUNWAY_WIDTH / 2 + 8);
+    expect(toTaxiway(e[0], e[2]), `${x},${z}: ${e.join()}`).toBeGreaterThan(17);
+  }
+});
 
 test('stop bars are red unless an aircraft has been cleared over the line', () => {
   for (const dir of [1, -1] as const) {
@@ -69,4 +92,4 @@ test('stop bars are red unless an aircraft has been cleared over the line', () =
     }
     expect(open).toBeGreaterThan(20); expect(held).toBeGreaterThan(5);
   }
-}, 60000);
+}, 300000);

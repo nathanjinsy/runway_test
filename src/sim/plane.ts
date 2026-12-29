@@ -2,14 +2,14 @@
 import { GLIDE, papiAngle, whiteLamps } from './papi';
 import type { Track } from './path';
 import { wrapAngle } from './path';
-import { standHeading, standPoint, type ArrivalWay, type DepartureWay, type Dir, type PadId, type Route } from './routes';
+import { CIRCUIT_HEIGHT, HAND_OVER, standHeading, standPoint, type ArrivalWay, type DepartureWay, type Dir, type PadId, type Route } from './routes';
 import type { Stand } from './layout';
 import { eyeHeight, type LiveryId, type Spec } from './specs';
 
 export type Phase =
-  | 'approach' | 'flare' | 'rollout' | 'taxi-in' | 'tow-in' | 'circling' | 'parked'
-  | 'pushback' | 'start-up' | 'taxi-out' | 'line-up' | 'take-off' | 'climb' | 'go-around' | 'gone';
-export const AIRBORNE: ReadonlySet<Phase> = new Set(['approach', 'flare', 'climb', 'go-around']);
+  | 'approach' | 'flare' | 'rollout' | 'stopped' | 'taxi-in' | 'tow-in' | 'circling' | 'parked'
+  | 'pushback' | 'start-up' | 'taxi-out' | 'line-up' | 'take-off' | 'climb' | 'go-around' | 'circuit' | 'gone';
+export const AIRBORNE: ReadonlySet<Phase> = new Set(['approach', 'flare', 'climb', 'go-around', 'circuit']);
 
 /** Everything the picture needs. Angles in radians, distances in metres, the rest from 0 to 1. */
 export interface PlaneState {
@@ -27,7 +27,9 @@ export interface PlaneState {
 }
 const DEG = Math.PI / 180;
 export const GLIDE_TAN = Math.tan(GLIDE * DEG);
-const FLARE_HEIGHT = 9, SINK = 0.9;
+const FLARE_HEIGHT = 9, SINK = 0.9, G = 9.81;
+/** Above this height an aircraft that comes back flies its circuit. */
+const LEVEL_OFF_FROM = 170;
 /** Below this height of the eyes the pilot looks at the runway instead of the PAPI. */
 const LIGHTS_UNTIL = 60;
 /** How much steeper than the present angle the pilot flies, in degrees, by number of white lamps seen. */
@@ -73,6 +75,12 @@ export class Plane implements PlaneState {
   gusts: Gust[] = [];
   /** Why a landing was given up. */
   reason = '';
+  /** The engine that has failed: -1 = left, 1 = right, 0 = none. */
+  failed: -1 | 0 | 1 = 0;
+  /** Flies a circuit to land again, instead of leaving. */
+  returning = false;
+  /** The fire crew has looked at the aircraft, and it may leave the runway. */
+  inspected = false;
   private pilot = { read: 2, seen: 2, since: 0, hold: 0, angle: GLIDE };
   private pitchRate = 0; private squatRate = 0; private liftRate = 0;
   private push: { track: Track; s: number } | null = null;
@@ -110,6 +118,9 @@ export class Plane implements PlaneState {
 
   get noseWheel() { return { x: this.x + Math.cos(this.heading) * this.spec.wheelbase, z: this.z + Math.sin(this.heading) * this.spec.wheelbase }; }
 
+  /** Turns the present flight into a circuit that ends with a landing. The route begins at the nose wheel. */
+  startCircuit(route: Route) { this.route = route; this.s = 0; this.nextStop = 0; this.whites = null; this.nudge = 0; this.gusts = []; this.returning = true; this.inspected = false; }
+
   /** Seconds until the wheels cross the landing threshold. */
   get eta() { return this.route ? (this.route.thresholdS - (this.s - this.spec.wheelbase)) / Math.max(this.v, 1) : 0; }
 
@@ -122,6 +133,7 @@ export class Plane implements PlaneState {
       case 'taxi-in': case 'tow-in': case 'circling': case 'taxi-out': case 'line-up': this.taxi(dt); break;
       case 'pushback': this.pushing(dt); break;
       case 'take-off': case 'climb': case 'go-around': this.departing(dt); break;
+      case 'circuit': this.circuit(dt); break;
       default: break;
     }
     this.waited = wasStill && this.v < 0.05 ? this.waited + dt : 0;
@@ -148,7 +160,7 @@ export class Plane implements PlaneState {
   private approach(dt: number) {
     const ahead = this.route!.aimS - (this.s - this.spec.wheelbase);
     if (this.phase === 'approach') {
-      this.accelerate((this.spec.approach - this.v) * 0.05, -0.4, 0.4, 0.4, dt);
+      this.accelerate((this.spec.approach + (this.failed ? 3 : 0) - this.v) * 0.05, -0.4, 0.4, 0.4, dt); // faster with one engine, because the flaps are set lower
       const want = -this.v * Math.tan(this.descent(dt, ahead) * DEG) + this.pushed(dt);
       this.climbRate = toward(this.climbRate, want, dt * Math.min(9, Math.max(0.9, Math.abs(want - this.climbRate)))); // gentle, but quick when far from what is wanted
       this.y += this.climbRate * dt;
@@ -193,7 +205,38 @@ export class Plane implements PlaneState {
     return g.push;
   }
 
+  /** Level at 1,500 feet, and down again in the last turn. Which way it goes is up to the route. */
+  private circuit(dt: number) {
+    const r = this.route!, left = r.aimS - (this.s - this.spec.wheelbase), path = left * GLIDE_TAN, down = path < CIRCUIT_HEIGHT;
+    this.accelerate((this.spec.approach + (left > 10500 ? 14 : this.failed ? 7 : 4) - this.v) * 0.06, -0.45, this.failed ? 0.5 : 1, 0.4, dt);
+    const want = clamp((down ? -this.v * GLIDE_TAN : 0) + (Math.min(CIRCUIT_HEIGHT, path) - this.y) * 0.12, -this.v * 0.068, this.failed ? 6.4 : 11);
+    this.climbRate = toward(this.climbRate, want, dt * 0.9);
+    this.y += this.climbRate * dt;
+    const slope = Math.atan2(this.climbRate, this.v) / DEG;
+    this.pitchTo(4.6 + slope * (slope < 0 ? 0.5 : 1), 1.4, dt);
+    this.advance(dt);
+    const c = r.circuit!;
+    if (this.s >= c.base.aimS + c.offset - HAND_OVER + 20) {
+      // the runway lies straight ahead: from here on it is an approach like any other
+      this.route = c.base; this.s -= c.offset; this.pilot = { read: 2, seen: 2, since: 0, hold: 0, angle: GLIDE };
+      this.enter('approach');
+    }
+  }
+
+  /** Brakes to a standstill at a point on the runway. */
+  private halt(dt: number, at: number) {
+    const left = at - this.s, gentle = 88; // the last metres are braked softly
+    if (this.v > 12) this.accelerate(-clamp(left > gentle + 1 ? (this.v ** 2 - 144) / (2 * (left - gentle)) : 3, 1.2, 3.1), -3.1, 0, 1.6, dt);
+    else {
+      const want = left <= 0.05 ? 0 : Math.min(12, Math.sqrt(1.7 * left), left * 0.45);
+      if (want < 0.05 && this.v < 0.05) { this.v = 0; this.a = 0; this.enter('stopped'); return; }
+      this.accelerate((want - this.v) * 1.3, -1.6, 0.4, 0.9, dt);
+    }
+    this.advance(dt);
+  }
+
   private rollout(dt: number) {
+    if (this.route!.haltS !== undefined) { this.halt(dt, this.route!.haltS); return; }
     const left = this.route!.exitS - this.s, exit = this.route!.track.speed(this.route!.exitS + 2);
     const needed = left > 1 ? (this.v ** 2 - exit ** 2) / (2 * left) : 3;
     if (this.v > 27) this.accelerate(-clamp(needed, 1.75, 3.1), -3.1, 0, 1.6, dt);
@@ -249,14 +292,22 @@ export class Plane implements PlaneState {
       this.pitchTo(target, 2.8, dt);
       if (this.pitch > 6.8 * DEG) { this.liftoffX = this.x; this.enter('climb'); }
     } else {
-      const goal = this.phase === 'climb' ? s.rotate + 13 : s.approach + 8;
-      this.accelerate((goal - this.v) * 0.12, -0.5, 1.5, 0.8, dt);
-      this.pitchTo(15, 2.2, dt);
+      // with one engine there is thrust for a gentle climb only
+      const goal = this.phase === 'climb' ? s.rotate + (this.failed ? 5 : 13) : s.approach + 8;
+      this.accelerate((goal - this.v) * 0.12, -0.5, this.failed ? 0.5 : 1.5, 0.8, dt);
+      this.pitchTo(this.failed ? 10.8 : 15, 2.2, dt);
       const path = Math.max(0, this.pitch - 6.5 * DEG);
       this.climbRate += (this.v * Math.tan(path) - this.climbRate) * Math.min(1, dt / (this.phase === 'climb' ? 1.6 : 2.4));
       this.y += this.climbRate * dt;
+      if (this.returning && this.y > LEVEL_OFF_FROM) this.enter('circuit');
     }
     this.advance(dt);
+  }
+  /** How far the aircraft leans into a turn, worked out over some seconds around the present place, because nobody rolls at once. */
+  private bank(): number {
+    if (!this.airborne || !this.route!.circuit) return 0;
+    const w = this.v * 3.5, t = this.route!.track, from = Math.max(0, this.s - w);
+    return Math.atan((this.v ** 2 * wrapAngle(t.heading(this.s + w) - t.heading(from))) / (this.s + w - from) / G);
   }
 
   private pitchTo(target: number, maxRate: number, dt: number) {
@@ -277,16 +328,17 @@ export class Plane implements PlaneState {
     this.squat = clamp(this.squat + this.squatRate * dt, 0, 1);
 
     const distance = this.route ? this.route.aimS - this.s : 0;
-    const gear = p === 'approach' ? (distance < 7200 ? 1 : 0) : p === 'climb' ? (this.y > 22 ? 0 : 1) : p === 'go-around' ? (t > 5 ? 0 : 1) : 1;
+    const gear = p === 'approach' || p === 'circuit' ? (distance < 7200 ? 1 : 0) : p === 'climb' ? (this.y > 22 ? 0 : 1) : p === 'go-around' ? (t > 5 ? 0 : 1) : 1;
     this.gear = toward(this.gear, gear, dt / 8);
-    const flaps = p === 'approach' ? (distance < 6200 ? 1 : 0.55) : p === 'flare' || p === 'rollout' ? 1
+    const full = this.failed ? 0.6 : 1; // with one engine less flap, so that the aircraft could still climb away
+    const flaps = p === 'approach' ? (distance < 6200 ? full : 0.55) : p === 'circuit' ? (distance < 9500 ? 0.55 : 0.2) : p === 'flare' || p === 'rollout' || p === 'stopped' ? full
       : p === 'taxi-out' || p === 'line-up' || p === 'take-off' ? 0.4 : p === 'climb' ? (this.y > 260 ? 0 : 0.4) : p === 'go-around' ? 0.5 : 0;
     this.flaps = toward(this.flaps, flaps, dt / 14);
     this.spoilers = toward(this.spoilers, p === 'rollout' && this.v > 18 ? 1 : 0, dt / 0.8);
-    const engine = p === 'approach' ? 0.5 : p === 'flare' ? 0.25 : p === 'rollout' ? (this.v > 32 ? 0.75 : 0.2)
-      : p === 'take-off' || p === 'climb' || p === 'go-around' ? 1 : p === 'line-up' || p === 'taxi-in' || p === 'taxi-out' || p === 'circling' ? (this.a > 0.2 ? 0.32 : 0.2) : p === 'start-up' ? 0.2 : 0; // off at the stand and on the tug
+    const engine = p === 'approach' ? (this.failed ? 0.62 : 0.5) : p === 'circuit' ? (this.climbRate > 2 ? 0.95 : distance < 8700 ? 0.42 : this.failed ? 0.72 : 0.58) : p === 'flare' ? 0.25 : p === 'rollout' ? (this.v > 32 ? 0.75 : 0.2)
+      : p === 'take-off' || p === 'climb' || p === 'go-around' ? 1 : p === 'line-up' || p === 'taxi-in' || p === 'taxi-out' || p === 'circling' || p === 'stopped' ? (this.a > 0.2 ? 0.32 : 0.2) : p === 'start-up' ? 0.2 : 0; // off at the stand and on the tug
     this.engine = toward(this.engine, engine, dt * (engine > this.engine ? 0.22 : 0.16));
-    const onRunway = this.airborne || p === 'rollout' || p === 'line-up' || p === 'take-off';
+    const onRunway = this.airborne || p === 'rollout' || p === 'stopped' || p === 'line-up' || p === 'take-off';
     this.landing = toward(this.landing, onRunway ? 1 : p === 'taxi-in' || p === 'taxi-out' ? 0.25 : 0, dt / 0.7);
     this.strobe = onRunway ? 1 : 0;
     this.reverse = toward(this.reverse, p === 'rollout' && t > 1.2 && this.v > 33 ? 1 : 0, dt / 1.4);
@@ -300,10 +352,10 @@ export class Plane implements PlaneState {
     const air = this.airborne ? Math.min(1, this.y / 40) : 0, q = this.id * 1.7, c = this.phaseTime;
     const sway = air * (0.9 * Math.sin(c * 0.71 + q) + 0.6 * Math.sin(c * 1.23 + 2 * q)) * DEG;
     const lean = this.airborne ? 0 : clamp(this.v * this.v * Math.tan(this.steer) / this.spec.wheelbase, -1.5, 1.5) * -0.5 * DEG;
-    const roll = sway + lean;
+    const roll = sway + lean + this.bank() - air * this.failed * 2.6 * DEG; // and a little towards the engine that still runs
     this.aileron = air * clamp((roll - this.roll) * 40, -1, 1);
     this.roll += (roll - this.roll) * Math.min(1, dt * 2);
     this.elevator = toward(this.elevator, this.airborne || p === 'take-off' || p === 'rollout' ? clamp(this.pitchRate / (2.4 * DEG), -1, 1) * 0.7 + (p === 'flare' ? 0.25 : 0) : 0, dt * 1.5);
-    this.rudder = air * 0.2 * Math.sin(c * 0.9 + q);
+    this.rudder = toward(this.rudder, air * (0.2 * Math.sin(c * 0.9 + q) * (this.failed ? 0.4 : 1) - 0.6 * this.failed), dt * 1.5); // one engine pushes the nose aside, and the rudder holds against it
   }
 }

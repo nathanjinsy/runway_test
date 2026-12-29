@@ -6,7 +6,7 @@ import type { Plane } from '../sim/plane';
 import type { Traffic } from '../sim/traffic';
 
 /** Places a camera can be. `air` shows the whole airport. */
-export type Kind = 'air' | 'tower' | 'runway' | 'gate' | 'follow' | 'pilot' | 'wing';
+export type Kind = 'air' | 'tower' | 'runway' | 'gate' | 'follow' | 'pilot' | 'wing' | 'crew' | 'rescue';
 export interface Cut { kind: Kind; plane: Plane | null; /** Which of several angles. */ angle: number }
 interface Idea extends Cut { /** How much it is worth showing now, 0 to 100. */ worth: number; /** Seconds it stays at most. */ most: number; /** Still worth watching? */ on: () => boolean }
 
@@ -92,8 +92,47 @@ export class Director {
         if (left < 170) add('gate', p, 72, 22, () => p.phase === 'taxi-in' || (p.phase === 'parked' && p.phaseTime < 9), 0);
         else { add('follow', p, 27, 12, () => p.v > 0.5, side + (this.count % 4 > 1 ? 2 : 0)); add('tower', p, 23, 10, () => p.v > 0.5); if (windows) add('wing', p, 15, 8, () => p.v > 0.5); }
       } else if (p.phase === 'circling') add('follow', p, 20, 9, () => true);
+      else if (p.phase === 'go-around' || p.phase === 'circuit') { add('follow', p, 45, 11, () => p.airborne, side + (this.count % 4 > 1 ? 2 : 0)); add('pilot', p, 43, 12, () => p.phase === 'circuit'); if (windows) add('wing', p, 47, 11, () => p.airborne); add('tower', p, 30, 9, () => p.airborne); }
+      else if (p.phase === 'stopped') add('follow', p, 60, 14, () => p.phase === 'stopped', 2 + side);
     }
+    // a team sets out for an aircraft that is on its way
+    const v = this.sim.yard.leaving, stand = v && this.sim.crews[v.job]?.stand, guest = stand && this.sim.planes.find((p) => p.stand === stand || p.waitingFor === stand);
+    if (v && guest && v.state === 'board' && v.time < 4) add('crew', guest, 57, 24, () => v.state === 'board' || (v.state === 'out' && v.time < 9), 0);
+    this.special(out, add);
     return out;
+  }
+
+  /** The viewer has called a special event: its best moments go first, and its aircraft is shown more often. */
+  private special(out: Idea[], add: (kind: Kind, plane: Plane | null, worth: number, most: number, on: () => boolean, angle?: number) => void) {
+    const c = this.sim.scenario, p = c?.star, { rescue, time } = this.sim;
+    if (!c?.ready) return;
+    if (c.kind === 'rush-hour') { if (c.time < 2) add('air', null, 95, 9, () => true, 0); for (const q of this.sim.queue) add('follow', q, 46, 11, () => q.phase === 'taxi-out', 2); for (const i of out) if (i.kind === 'air' || i.kind === 'tower') i.worth += 14; return; }
+    if (!p || p.phase === 'gone') return;
+    const windows = p.spec.stand === 'passenger';
+    for (const i of out) if (i.plane === p && i.worth < URGENT) i.worth = Math.min(URGENT - 10, i.worth + 24); // chance adds up to 8 more
+    // nothing else interrupts the decisive moments
+    if (c.step === 'near' || c.step === 'event' || c.step === 'down' || (c.step === 'final' && p.eta < 15)) for (const i of out) if (i.plane !== p && i.plane !== c.other) i.worth = Math.min(i.worth, 30);
+    if (c.kind === 'go-around') {
+      // first the one ahead touches down; then the view from the cockpit of the one behind, and its climb from beside the runway
+      if (c.step === 'near' && p.phase === 'approach' && p.eta > 15) add('pilot', p, 96, 45, () => c.step === 'near' && p.eta > 14);
+      if ((c.step === 'near' && (p.eta <= 15 || p.phase === 'go-around')) || (c.step === 'event' && c.time < 3)) add('runway', p, 101, 34, () => c.step === 'near' || (c.step === 'event' && p.y < 130 && c.time < 16));
+      if (c.step === 'event' && c.time > 8) { add('wing', p, windows ? 92 : 0, 11, () => p.airborne); if (!windows) add('follow', p, 92, 11, () => p.airborne); }
+      return;
+    }
+    const since = time - c.struck, bad = p.failed > 0 ? 0 : 1, beside = (p.id + (p.failed > 0 ? 1 : 0)) % 2; // behind the damaged engine
+    if (c.step === 'near' && p.phase === 'line-up') add('pilot', p, 91, 40, () => p.phase === 'line-up' || p.v < 24);
+    // from beside the runway until the geese have met the engine, then right behind it, then from the cockpit while they call the tower
+    if (since >= 0 && since < 1.2) add('runway', p, 102, 60, () => this.sim.time - c.struck < 1.2, this.now.angle);
+    if (c.step === 'near' && (p.phase === 'climb' || (p.phase === 'take-off' && p.v > p.spec.rotate * 0.5))) add('runway', p, 102, 60, () => this.sim.time - c.struck < 1.2);
+    if (since >= 1.2 && since < 5) add('follow', p, 103, 9, () => this.sim.time - c.struck < 9, beside);
+    if (since >= 9 && since < 15) add('pilot', p, 97, 9, () => this.sim.time - c.struck < 16);
+    if (since >= 60 && since < 70 && windows) add('wing', p, 91, 12, () => p.airborne, bad);
+    if ((rescue.state === 'alarm' && since > 14) || (rescue.state === 'out' && rescue.trucks[0]!.z < -170)) add('rescue', p, 95, 44, () => rescue.state === 'alarm' || (rescue.state === 'out' && rescue.trucks[0]!.x < -690));
+    if (p.phase === 'approach' && p.eta < 9) add('runway', p, 101, 34, () => p.phase === 'approach' || p.phase === 'flare' || (p.phase === 'rollout' && p.v > 38));
+    if (c.step === 'final' && rescue.state === 'standby' && p.eta > 12 && p.eta < 34) add('rescue', p, 93, 28, () => p.eta > 9);
+    if (p.phase === 'rollout' && (p.v < 38 || (this.now.kind !== 'runway' && p.phaseTime > 3))) add('follow', p, 93, 40, () => p.phase === 'rollout' || (p.phase === 'stopped' && p.phaseTime < 12), 2 + bad);
+    // while the crew is at work: from the grass, and from close by, in turn
+    if (p.phase === 'stopped' && p.phaseTime > 12) { const n = Math.floor(p.phaseTime / 24); add(n % 2 ? 'follow' : 'rescue', p, 94, 26, () => p.phase === 'stopped' && Math.floor(p.phaseTime / 24) === n, n % 2 ? 2 + bad : 0); }
   }
 }
 

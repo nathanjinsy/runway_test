@@ -18,7 +18,9 @@ import { ALL_STANDS } from '../sim/routes';
 import { Crew } from '../sim/crew';
 import { defineBridges, drawCrews } from './crews';
 import { Fleet, partsMaterial, setGlow } from './parts';
+import { defineRescue } from './rescue';
 import { defineRoad, defineVehicles } from './vehicles';
+import { defineYard, parkYard } from './yard';
 import { createMarkings } from './markings';
 import { mixPalette } from './palette';
 import { createHills, createTrees, treePhotos } from './scenery';
@@ -36,17 +38,18 @@ export const PLANE_SCALE = 1.25;
 const KINDS: readonly (readonly [TypeId, LiveryId])[] = [
   ['a321', 'american'], ['b738', 'american'], ['b763', 'united'], ['b788', 'american'], ['a321', 'united'], ['b738', 'united'],
   ['a321', 'delta'], ['b738', 'delta'], ['b763', 'delta'], ['b763f', 'fedex'], ['b763fw', 'ups'],
+  ['b37m', 'southwest'], ['b38m', 'southwest'], ['b38m', 'american'], ['b38m', 'united'], ['b39m', 'united'],
 ];
 /** UPS flies the freighter with raised wing tips, FedEx without. */
 export const modelOf = (type: Spec['id'], livery: LiveryId): TypeId => (type === 'b763f' && livery === 'ups' ? 'b763fw' : type);
-const SHADES: readonly TypeId[] = ['a321', 'b738', 'b763', 'b788'];
+const SHADES: readonly TypeId[] = ['a321', 'b738', 'b763', 'b788', 'b37m', 'b38m', 'b39m'];
 /** Circles along a landing light: metres ahead, and radius. */
 const REACH = [[100, 135], [320, 320], [660, 690]] as const;
 const shadeColumn = (id: TypeId) => Math.max(0, SHADES.indexOf(id.slice(0, 4) as TypeId));
 
 export interface Placed { craft: Aircraft; /** Heading in radians, 0 = to the right, growing clockwise from above. */ heading: number; /** Metres per second over the ground, for the wheels. */ speed: number }
 /** A ground vehicle whose lamps are on: where it is, which way it points, and how far its ends are from its origin. */
-export interface Lit { x: number; z: number; heading: number; front: number; back: number; /** Amber flashing lamp on the roof: ahead of the origin, height, and how far to the right. */ beacon?: readonly [ahead: number, up: number, right?: number]; moving: boolean }
+export interface Lit { x: number; z: number; heading: number; front: number; back: number; /** Amber flashing lamp on the roof: ahead of the origin, height, and how far to the right. */ beacon?: readonly [ahead: number, up: number, right?: number]; /** Red lamps on the roof that take turns, for fire trucks. */ red?: readonly (readonly [ahead: number, up: number, right: number])[]; moving: boolean }
 export interface World {
   tugs: Tugs;
   smoke: Smoke;
@@ -72,6 +75,8 @@ export interface World {
   /** Puts aircraft i on the ground plan. y is the height of the main wheels. */
   place(i: number, x: number, z: number, heading: number, y?: number, pitch?: number, roll?: number, pose?: Partial<AircraftPose>): void;
   hide(i: number): void;
+  /** Makes sure that so many aircraft can be shown at once. */
+  room(count: number): void;
   /** Puts all aircraft but the first at the gates, nose towards the terminal. */
   parkSpares(): void;
   /** Thinnest a painted line may look, in pixels. `bold`, from 0 to 1, keeps far lines at full strength, as on the drawing. */
@@ -107,9 +112,9 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
   const vehicles = partsMaterial(), fleet = new Fleet(vehicles), parked = new Fleet(vehicles), cars = new Fleet(vehicles);
   defineRoad(parked, { car: 900, suv: 700, truck: 60 });
   defineRoad(cars, { car: 700, suv: 500, truck: 160, bus: 8, van: 16, tractor: 6 });
-  parkCars(parked);
+  parkCars(parked); parkYard(parked);
   defineVehicles(fleet, STANDS.length);
-  defineBridges(fleet, STANDS.length);
+  defineBridges(fleet, STANDS.length); defineRescue(fleet); defineYard(fleet);
   drawCrews(fleet, STANDS.map((s) => new Crew(s, SPECS[s.kind === 'cargo' ? 'b763f' : 'a321'])), 1, 0, new Map());
   const trees = createTrees(await treeParts.info, treeParts.picture.texture, country.trees, country.blocks);
   scene.add(ground.mesh, marks.mesh, lights.group, buildings.group, hills, country.group, trees.mesh, trees.shadows, field.group, tugs.group, fleet.group, parked.group, cars.group, grass.mesh, town.points, moving.group, smoke.mesh, vapour.mesh, high.group);
@@ -160,8 +165,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
   somewhere.dispose();
   progress('Drawing the shadows', 0.8);
   await breath();
-  // contact shadows of the four shapes of aircraft, side by side in one texture
-  const planeShade = new THREE.WebGLRenderTarget(2048, 512, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
+  // contact shadows of all shapes of aircraft, side by side in one texture
+  const planeShade = new THREE.WebGLRenderTarget(512 * SHADES.length, 512, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
   SHADES.map((id) => models.find((m) => m.def.id === id)!).forEach((m, column) => {
     const h = m.def.shade / 2, hidden: THREE.Object3D[] = [];
     m.root.scale.setScalar(1);
@@ -174,7 +179,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
     m.setDetail(0); m.root.scale.setScalar(PLANE_SCALE);
     m.root.visible = false;
   });
-  g.uPlaneAO!.value = planeShade.texture;
+  g.uPlaneAO!.value = planeShade.texture; g.uPlaneKinds!.value = SHADES.length;
   for (const m of models) giveBack(m);
   const planes: Placed[] = Array.from({ length: planeCount }, () => ({ craft: take('a321', 'american'), heading: 0, speed: 0 }));
 
@@ -198,6 +203,10 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
       if (moving.on) {
         for (const v of world.lit) {
           if (v.moving) moving.vehicle(cam.position, v.x, v.z, v.heading, v.front, v.back, 700);
+          v.red?.forEach(([ahead, up, right], n) => {
+            const c = Math.cos(v.heading), s = Math.sin(v.heading), x = v.x + c * ahead - s * right, z = v.z + s * ahead + c * right; if ((clock * 2.6 + v.x * 0.002) % 1 < 0.5 !== (n % 2 === 0)) return;
+            moving.lamp(x, up, z, 1, 0.05, 0.03, 4.5); if (n < 2) moving.pool(x, z, 0, 22, 0.026, 0.0016, 0.0012, true);
+          });
           if (v.beacon) { const [ahead, up, right = 0] = v.beacon, x = v.x + Math.cos(v.heading) * ahead - Math.sin(v.heading) * right, z = v.z + Math.sin(v.heading) * ahead + Math.cos(v.heading) * right, on = Math.max(0, Math.sin(clock * 9 + v.x)) ** 6; moving.lamp(x, up, z, 1, 0.42, 0.03, 0.15 + 3 * on); moving.pool(x, z, 0, 9, 0.05 * on, 0.021 * on, 0.002 * on, true); }
         }
       }
@@ -219,9 +228,12 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
       // the ground looks through these lists for every pixel, so only what reaches into the picture goes in
       view.aim(cam);
       let shades = 0, beams = 0;
-      const { uBeam, uBeamK, uBeamN } = shared;
-      for (let i = 0; i < 8; i++) {
-        const { x, z, dx, dz, beam, nose, y, shade, size, column } = around[i]!;
+      const { uBeam, uBeamK, uBeamN } = shared, most = uBeam.value.length;
+      // with more aircraft than places in the lists, the nearest ones come first
+      if (planes.length > most) for (const a of around) a.far = a.shade + a.beam + a.nose > 0 ? Math.hypot(a.x - cam.position.x, a.z - cam.position.z) : Infinity;
+      for (const a of planes.length > most ? [...around].sort((p, q) => p.far - q.far) : around) {
+        if (shades === most || beams === most) break;
+        const { x, z, dx, dz, beam, nose, y, shade, size, column } = a;
         if (shade > 0.002 && view.sees(x, z, size * 0.71 + 14)) { slots[shades]!.set(x, z, dx, dz); ks[shades++]!.set(shade, size, column); }
         // the light widens on its way: three circles cover it
         if (beam + nose > 0 && REACH.some(([far, r]) => view.sees(x + dx * far, z + dz * far, r))) { uBeam.value[beams]!.set(x, z, dx, dz); uBeamK.value[beams++]!.set(beam, nose, y); }
@@ -232,7 +244,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
   };
   const detailOf = new Map<Aircraft, Detail>(), looked = { at: new THREE.Vector3(1e9, 0, 0), way: new THREE.Quaternion(), pixel: 1, film: false };
   let clock = 0, wind = 1, way = 1;
-  const view = new View(), around = Array.from({ length: 8 }, () => ({ x: 0, z: 0, dx: 1, dz: 0, beam: 0, nose: 0, y: 0, shade: 0, size: 0, column: 0 }));
+  const view = new View(), around = planes.map(() => ({ x: 0, z: 0, dx: 1, dz: 0, beam: 0, nose: 0, y: 0, shade: 0, size: 0, column: 0, far: 0 }));
   const holds = lights.uniforms.uHold!.value as number[], red = holds.map(() => 1);
   const slots = g.uPlane!.value as THREE.Vector4[], ks = g.uPlaneK!.value as THREE.Vector3[];
   const world: World = {
@@ -265,7 +277,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
       p.craft.body.rotation.set(roll, 0, pitch, 'ZXY');
       p.craft.setPose(pose);
       p.craft.root.visible = true;
-      if (i < 8) {
+      {
         const q = p.craft.pose, near = Math.min(1, q.landing * 4);
         Object.assign(around[i]!, { x, z, dx: Math.cos(heading), dz: Math.sin(heading), beam: q.landing > 0.3 ? 70000 * q.landing : 0, nose: 6000 * near * q.gear, y, shade: Math.exp(-y / 5), size: p.craft.def.shade * PLANE_SCALE, column: shadeColumn(p.craft.def.id) });
       }
@@ -274,7 +286,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, base: string, p
       const gates = STANDS.filter((s) => s.kind === 'passenger');
       planes.forEach((p, i) => { p.speed = 0; world.setModel(i, 'a321', 'american'); if (i > 0) { if (gates[i - 1]) parkAt(world, i, gates[i - 1]!.x, gates[i - 1]!.stopZ); else world.hide(i); } });
     },
-    hide(i) { planes[i]!.craft.root.visible = false; if (i < 8) Object.assign(around[i]!, { beam: 0, nose: 0, shade: 0 }); },
+    hide(i) { planes[i]!.craft.root.visible = false; Object.assign(around[i]!, { beam: 0, nose: 0, shade: 0 }); },
+    room(count) { while (planes.length < count) { planes.push({ craft: take('a321', 'american'), heading: 0, speed: 0 }); around.push({ x: 0, z: 0, dx: 1, dz: 0, beam: 0, nose: 0, y: 0, shade: 0, size: 0, column: 0, far: 0 }); } },
     setLineWeight(px, bold = 0) { marks.uniforms.uMinPx!.value = px; marks.uniforms.uFade!.value = 0.32 - 0.28 * Number(bold); },
     setWind(dir) { wind = dir; },
     paintMore() { paint.more(renderer); },

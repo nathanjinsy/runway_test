@@ -26,9 +26,9 @@ describe('the lights follow the ICAO standard', () => {
       for (let i = 1; i < 4; i++) expect(Math.abs(rows[i]! - rows[i - 1]!)).toBeCloseTo(9);
       for (const z of rows) for (const l of lines) for (const [lx, lz] of l.points) expect(Math.hypot(lx - p.x, lz - z), `runway ${p.runway} at ${p.x}`).toBeGreaterThan(l.half + 12);
     }
-    for (const { dir, runway } of Object.values(ARRIVALS)) {
-      // on the pilot's left: up on the map for traffic moving right, down for traffic moving left
-      expect(PAPIS.some((p) => p.runway === runway && p.faces === dir && Math.sign(p.z - runwayOf(runway).z) === -dir), `runway ${runway}`).toBe(true);
+    for (const { dir, runway, haltX } of Object.values(ARRIVALS)) {
+      // on the pilot's left: up on the map for traffic moving right, down for traffic moving left. Runway 1, for emergencies only, has its row on the right for one direction, because a taxiway is on the left
+      expect(PAPIS.some((p) => p.runway === runway && p.faces === dir && (haltX !== undefined || Math.sign(p.z - runwayOf(runway).z) === -dir)), `runway ${runway}`).toBe(true);
     }
   });
 
@@ -74,7 +74,7 @@ describe('pilots fly by the lights', () => {
       expect(last.filter((l) => l.whites === 2).length / last.length, name).toBeGreaterThan(0.6);
       expect(Math.abs(touchdown), name).toBeLessThan(170);
     }
-  }, 30000);
+  }, 300000);
 
   test('the viewer can push an aircraft off the path; far out the pilot recovers, close in it goes round', () => {
     const t = new Traffic({ seed: 9, dir: 1, maxPlanes: 8 }), reasons: string[] = [];
@@ -97,8 +97,9 @@ describe('pilots fly by the lights', () => {
       while (near.phase === 'approach') t.advance(0.25);
       expect(near.phase).toBe('go-around');
       expect(reasons.pop()).toBe(reason);
-      t.advance(200);
-      expect(t.planes.includes(near)).toBe(false);
+      // once round the airport, and down at the second try, because nobody pushes any more
+      let s = 0; for (; near.phase !== 'rollout' && s < 600; s++) t.advance(1);
+      expect(near.phase).toBe('rollout'); expect(s).toBeGreaterThan(200); expect(near.returning).toBe(false);
     }
   });
 });

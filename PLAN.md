@@ -130,6 +130,8 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 | `src/aircraft/paint.ts` | Brings the paint to the graphics chip: at once when an aircraft appears, otherwise in thin strips |
 | `src/film/recorder.ts`, `studio.ts` | One film frame or photo in full quality; MP4 export; the Photo and Film buttons |
 | `src/film/scenes.ts`, `player.ts` | The scenes of the finished film, and playing them frame by frame |
+| `src/film/long.ts`, `hand.ts` | The film with sound: its added scenes, what is said on the radio, and the hand that presses the buttons |
+| `scripts/film-sound.mjs` | Sound, control panel, mixing, cutting and checking of that film |
 | `src/world/heat.ts` | Hot air behind the engines |
 | `src/world/flood.ts`, `night.ts`, `smoke.ts`, `trails.ts` | Light of the lamps, lights of towns and cars, tyre smoke and spray, contrails |
 | `src/view/director.ts`, `spots.ts`, `cameras.ts` | What the automatic camera shows, where cameras stand, how they move |
@@ -368,7 +370,7 @@ After step 7 (2026-12-25):
 Step 8, sound and radio (2026-12-25), asked for by the user:
 
 - **The radio tells the truth.** `src/sim/radio.ts` listens to the traffic simulation and works out each sentence at the moment it is spoken: check-in, landing and take-off clearances, exits, "hold short", crossings, pushback, taxi routes with the letters on the signs, go-arounds, runway changes. One conversation at a time; clearances first, and what has become too late is left out. Wording as in the United States (FAA order 7110.65), with "heavy" for the 767 and 787.
-- **Voices**: tower, ground and eight pilots; every flight keeps its voice. 1,020 short recordings were made once on this PC with the free voice model Kokoro, so no internet is needed. They sound like a radio only while they are played.
+- **Voices**: tower, ground and eight pilots; every flight keeps its voice. 1,049 short recordings were made once on this PC with the free voice model Kokoro, so no internet is needed. They sound like a radio only while they are played.
 - **Flight numbers** come from lists now, look like real ones, and leave out flights with a well-known accident.
 - **Engines are worked out live** from power, speed, direction and distance: exhaust, fan whine (real speed and number of blades of each type), the buzz at full power, reverse thrust, the falling pitch when an aircraft passes, tyres, and the small engine that supplies power at the gate.
 - **Also**: tyres touching down, landing gear, tugs and trucks with reversing beep, the bell of the jet bridge, wind, birds by day, crickets by night, the cabin and cockpit from inside, height calls ("fifty, forty, thirty"), "V1, rotate".
@@ -385,7 +387,68 @@ The loop beside runway 09C (2026-12-26), noticed by the user: nobody used it. Wi
 - All 70 tests pass, every button works in Chrome, 41 to 60 fps by day, no gaps in the sound.
 - The same count showed three other drawn pieces that nobody uses: the angled exit from runway 1 (N), taxiway B to the right of the second crossing with its link to runway 1 (P), and the first curved exit from runway 2.
 
-Ideas that were left out on purpose: flying the aircraft yourself. Films have no sound yet.
+The end of the tail (2026-12-27), noticed by the user: the exhaust of the small engine in the tail (APU) is completely flush on a real 737-800. The models had a dark plug there that stuck out 12 cm.
+
+- **737-800**: the tail now ends in a slanted face, as on the photographs. The oval exhaust is a real opening in a steel plate, flush with the skin; above it the smaller inlet for cooling air, and the white lamp on the very tip.
+- **The other types** had the same plug. The A321neo now ends short and blunt with a metal collar, the 767 in a small metal tip, the 787 in a long metal cone with a round pipe. All of them are open.
+- **The rear body** of the A321neo, 737 and 767 was too slim: the underside lay about half a metre too high, on the 767 up to 1 m. The curves now follow photographs, corrected for the angle of the camera; two different photos of the 737 agree within about 10 cm. The 787, built from Boeing's drawing, was right.
+- Photographs used for measuring only, from Wikimedia Commons: "Boeing 737-800 Tail from Below", Delta N3756 (737-800), N507DZ (A321neo), N176DN (767-300ER), American N812AA (787-8), "787 - Flickr - Beige Alert (4)"; and a Sunwing 737-800 shown at thewindowflyer.
+- `tests/tail.test.ts` checks that nothing sticks out. The 737 MAX has a different, longer tail cone; it is not in the demo.
+- The finished film still shows the old tails.
+
+The 737 MAX family (2026-12-27), asked for by Nathan:
+
+- **MAX 7, MAX 8 and MAX 9**, measured from Boeing's airport planning document D6-38A004, revision K (July 2025): 35.56, 39.47 and 42.11 m long. `tests/max.test.ts` compares the models with Boeing's figures.
+- What makes a MAX different from the 737-800: the longer tail cone with a metal end, larger engines further forward with a saw-tooth edge, and wing tips with one blade up and one down.
+- **Who flies them**: MAX 8 American, United and Southwest; MAX 9 United; MAX 7 only Southwest. The FAA certified the MAX 7 on 3 August 2026, and Southwest received the first one, N7203U, on 15 December; passenger flights begin in 2027. Delta gets its first MAX (the 10) in 2027 and has none here.
+- **Southwest is new at the airport**, in its paint of 2014, with coloured wing tips and "Southwest♥com" on the engines, 11 flight numbers of its own, and its name on the radio. Photographs of N7201S (MAX 7), N8989L and N8709Q (MAX 8), N343RY (American), N27366 and N27539 (United) were used for measuring only.
+- All three stand at the gates or are on their way when the page opens. Key `X` calls the 7, the 8 and the 9 in turn.
+- Corrected on the way: the low ridge in front of the fin of the 737-800 began 2.4 m too far forward; American's registration ran into the red stripe.
+- The finished film keeps the fleet it was made with.
+- Checks: all 81 tests, 18 more simulated hours without a broken rule, every button in Chrome, no gaps in the sound. Old and new version measured in turn on a busy PC on battery: same picture speed, the start takes about one second longer, and memory grows by 0.3 GB.
+- `npm test` now runs at low priority with longer time limits, so it neither disturbs whoever watches the airport nor fails only because the PC is busy.
+
+Scenarios (2026-12-28), asked for by the user, with the button "Scenario" (key `E`):
+
+- **Go-around**: a landing follows the one ahead 42 seconds later, much too close. The runway is not free 12 seconds before the threshold, so the tower sends it around. It climbs to 1,500 feet, flies a circuit and lands at the second try. Until now an aircraft that went around flew away; now every one comes back, also when the viewer has pushed it off its path.
+- **Bird strike**: 15 Canada geese cross the way of an aircraft 72 m above the ground. The take-off is worked out ahead, so that they are at the engine at the right moment. Bangs, flames, soot; the pilots call "Mayday" and come back with one engine: gentle climb, less flap, rudder against the pull. New landing routes `E1` and `W1` on runway 1, which is nearest to the terminal and otherwise for take-offs only.
+- **Fire station and three fire trucks**, not in the sketch, but every airport with airliners has them. The colour is the yellow-green the FAA asks for. They cross taxiway A only when it is theirs, wait beside the runway, look at the engine, and drive back along the runway to look for parts.
+- **Rush hour**: up to 12 aircraft instead of 8, landings closer together, in waves as at large airports: first the gates fill, then everybody leaves at nearly the same time.
+- The stage is set by letting some minutes of the airport's time pass at once behind the old picture. "Skip ahead" in the same menu goes to the next important moment. The automatic camera knows which moments matter.
+- 155 new recordings for the radio, 1,219 in all.
+- `tests/scenario.test.ts` plays 14 of the two events and two rush hours with the independent referee of the other tests, in both directions, and checks that the trucks keep clear of everybody.
+
+Ground crew station (2026-12-29), asked for by the user:
+
+- **Between cargo hall and terminal**, in front of the tower: a hall for vehicles with four doors, rooms for the crews with a roof over the pavement, and the waiting equipment in marked places on the apron: baggage trains, belt and container loaders, stairs, power units.
+- **It is used.** Eight vans wait there in a row. When an aircraft is about to land, a team of three gets into the first one, drives to the stand and walks to its places; when the aircraft has left, they drive back. Everybody on the road in front of the buildings gives way and keeps a distance; the few others there are part of the simulation now as well.
+- Camera "Crew" (key `0`), and the automatic camera shows teams that set out.
+- `tests/yard.test.ts`: in six simulated hours all 106 aircraft were met by their team on time; no van came closer than 1.8 m to another one, or near a moving aircraft.
+- The first film shows neither of the two stations; the film with sound shows both.
+- Checks of scenarios and station together: all 94 tests, every button and key in Chrome, no gaps in the sound. Picture speed with the charger connected: 39 to 60 fps in ordinary traffic, 35 to 50 fps in the rush hour.
+- Two airports open at once need more memory than this PC can give when other programs are open; Windows then ends one of the pages. One is no problem.
+- Pictures: `review/crew`, `review/scenarios`.
+
+Film with sound (2026-12-29), asked for by the user:
+
+- **`review/film/airport.mp4`**, 2 minutes 18 seconds, 1080p with stereo sound, 90 MB. It is on the PC of the airport only and not in the repository, because it would stay in its history for ever. The first film stays as it is; its scenes come in the same order, and nine new ones lie between them.
+- **New scenes**: the cameras Air, Tower and Crew (a team sets out from its station); a called 737 MAX 7 lands; the scenario menu; bird strike, fire trucks, fire crew; the light changes from day to sunset; the wind turns on the map; the rush hour at four times the speed. The view from the cockpit was made anew: the card shows the PAPI lamps while the pilot flies too low and corrects it.
+- **The control panel is the real one.** The page runs as it does for a viewer, only that every picture is asked for and time stands still in between. A hand presses the real buttons, and the airport reacts. The panel is kept as pictures without background and laid over the frames.
+- **Sound**: worked out for the camera of every scene with the code of the live airport, in step with the pictures. The radio is what the simulation really says about these flights, some of it shortened; the words stand below the picture. The airport steps back while somebody speaks, so that each voice is 10 dB louder.
+- The old scenes were drawn again because of the new tails and the two stations; `window` and `dusk-landing` show neither, so their frames were kept.
+- `tests/long.test.ts` checks cameras, order, the PAPI lights and the places of all scenes.
+- The line at the top right of the live airport has a soft dark background now, like the card on the left; over light concrete it was hard to read.
+- Checks: every picture of the film was decoded and compared with what it was made from. None is missing, damaged or in the wrong place. The sound is the same as the mix, without a gap or a click, and in time to the thousandth of a second.
+
+### Making the films
+
+| Command | What it does |
+|---|---|
+| `npm run film -- frames` | Draws every picture of the first film, in about 45 minutes; `npm run film -- cut` joins them |
+| `npm run film -- frames --long` | Draws the pictures of the film with sound, in about 80 minutes. A scene that is finished is not drawn again |
+| `npm run film:sound -- radio`, `sound`, `panel`, `mix`, `cut`, `check` | After that, one after the other: the voices, the sound of each scene, the control panel, the mix, the finished film, and its check |
+
+Ideas that were left out on purpose: flying the aircraft yourself. The Film button makes films without sound.
 
 After each step I update `PLAN.md` and show pictures of the result.
 

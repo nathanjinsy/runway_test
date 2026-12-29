@@ -18,7 +18,7 @@ export class Heat {
   private readonly places: { x: number; y: number; z: number; far: number }[] = [];
   private n = 0;
 
-  constructor(noise: THREE.Texture, private readonly most = 16 * PUFFS) {
+  constructor(noise: THREE.Texture, private readonly most = 24 * PUFFS) {
     const g = this.geo, live = (k: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(most * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('aAt', this.at = live(4)); g.setAttribute('aBack', this.back = live(4)); g.setAttribute('aLook', this.look = live(3)); g.instanceCount = 0;

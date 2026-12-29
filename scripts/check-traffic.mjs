@@ -43,6 +43,7 @@ const MOMENTS = {
   'wide-sunset': { dir: 1, seed: 9, limit: 12000, light: 'sunset', find: "p.phase === 'flare' && p.spec.id === 'b763' && p.y < 3", cam: [104, 1.6, -34], look: [0, 7, 0], fov: 32 },
   'united-final': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'approach' && p.livery === 'united' && p.eta < 5", cam: [96, 2, -52], look: [2, 5, 0], fov: 32 },
   family: { family: [['b738', 'american', 158, -446, 2.3], ['b763', 'united', 222, -478, 2.3], ['b763f', 'fedex', 306, -478, 2.3], ['a321', 'delta', 372, -446, 2.3]], from: [196, 30, -96], to: [264, 9, -470], fov: 22 },
+  'family-max': { family: [['b37m', 'southwest', 150, -446, 2.45], ['b38m', 'american', 222, -462, 2.45], ['b39m', 'united', 300, -478, 2.45]], from: [118, 17, -318], to: [212, 6, -462], fov: 40 },
   queue: { dir: 1, seed: 4, limit: 12000, find: "p.phase === 'taxi-out' && p.waited > 4 && sim.planes.some((q) => q !== p && q.phase === 'taxi-out' && Math.hypot(q.x - p.x, q.z - p.z) < 170)", cam: [74, 15, -60], look: [-24, 2, 0], fov: 42 },
   // the loop beside runway 09C: rolling back along the runway, waiting on the loop while somebody lands, and turning round after a long landing
   'loop-back': { dir: 1, seed: 7, limit: 9000, find: "p.way === 'E2-off' && p.phase === 'taxi-out' && p.x < -560 && Math.abs(p.z - 431) < 2", cam: [-120, 34, 70], look: [70, 0, -10], fov: 44 },
@@ -71,6 +72,9 @@ const VIEWS = {
   left: { cam: [5, 7, -330], look: [5, 7.4, 0], fov: 7.6 }, right: { cam: [5, 7, 205], look: [5, 7.4, 0], fov: 12.2 },
   side: { cam: [6, 7, -112], look: [2, 7, 0], fov: 32 }, quarter: { cam: [76, 6, -62], look: [4, 6.5, 0], fov: 32 }, nose: { cam: [58, 6.5, -24], look: [25, 6, 0], fov: 26 },
   wing: { cam: [-34, 13, -44], look: [0, 5, -14], fov: 34 }, gear: { cam: [16, 1.7, -24], look: [0, 3, -4], fov: 26 }, tail: { cam: [-74, 9, -44], look: [-22, 10, 0], fov: 30 },
+  // the outlet of the small engine in the tail; distances count from the end of the body
+  apu: { end: true, cam: [-7.5, 1.7, -3.2], look: [0.6, 5.6, 0], fov: 30 }, 'apu-side': { end: true, cam: [1.5, 5.4, -15], look: [1.5, 5.4, 0], fov: 30 }, 'apu-back': { end: true, cam: [-11, 6.5, -5], look: [2, 5.6, 0], fov: 36 },
+  tip: { cam: [2.5, 4.4, -31], look: [-6.2, 5.3, -21], fov: 26 }, chevrons: { cam: [-9, 3.6, -16], look: [3.5, 2.4, -6], fov: 32 },
   under: { cam: [4, 1.6, -21], look: [3, 4.6, -9], fov: 34 }, front: { cam: [40, 5, -17], look: [0, 4.6, -11], fov: 24 }, card: { cam: [66, 5, -60], look: [4, 6.2, 0], fov: 32 }, engine: { cam: [26, 3.4, -28], look: [6, 3.6, -9], fov: 26 }, top: { cam: [4, 95, -34], look: [0, 0, 0], fov: 42 }, below: { cam: [40, -26, -30], look: [0, 4, 0], fov: 42 }, behind: { cam: [-46, 6, -26], look: [0, 5, -8], fov: 34 },
 };
 const AIR = { squat: 0, noseUp: 1, lift: 1, fan: 0.8, lights: 1 };
@@ -116,7 +120,7 @@ try {
         const w = d.world;
         w.parkSpares(); w.setModel(0, m.type, m.livery);
         w.place(0, 250, -411, Math.PI, m.high, m.high ? 0.06 : 0, 0, { gear: 1, flaps: 0, spoilers: 0, fan: 0.2, steer: 0, lights: 1, landing: 0.2, elevator: 0, aileron: 0, rudder: 0, reverse: 0, squat: 0.6, noseUp: 0, lift: 0, strobe: 0, ...m.pose });
-        const at = ([f, up, r]) => new THREE.Vector3(250 - f, Math.max(1.2, m.high + up), -411 - r);
+        const def = w.planes[0].craft.def, back = m.end ? (def.body.length - def.main) * 1.25 : 0, at = ([f, up, r]) => new THREE.Vector3(250 - f + back, Math.max(1.2, m.high + up), -411 - r);
         camera.up.set(0, 1, 0); camera.fov = m.fov; camera.near = 0.6; camera.position.copy(at(m.cam)); camera.lookAt(at(m.look)); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
         if (m.level) { const c = w.planes[0].craft; const keep = w.stage.chooseDetail; w.stage.chooseDetail = () => c.setDetail(Number(m.level)); d.restore = () => { w.stage.chooseDetail = keep; }; }
         const f = w.stage.focus; f.center.set(250, m.high * 0.5, -411); f.radius = m.high ? 80 : 62; f.height = 34 + m.high;

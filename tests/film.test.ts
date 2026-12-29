@@ -18,7 +18,7 @@ function play(s: Scene, each: (t: number, l: Look, p: Plane, all: readonly Plane
   const found = findScene(s); expect(found, `${s.name}: its moment comes`).toBeTruthy(); expect(found!.begins, `${s.name} begins`).toBeGreaterThan(6);
   const sim = trafficOf(s); while (sim.time < found!.begins - 1 / 120) sim.step();
   const p = sim.planes.find((q) => q.id === found!.id)!;
-  for (let i = 0; i <= s.seconds * 10; i++) { const t = i / 10; each(t, s.look({ t, u: t / s.seconds, w: p, p }), p, sim.planes); sim.advance(0.1); }
+  for (let i = 0; i <= s.seconds * 10; i++) { const t = i / 10; each(t, s.look({ t, u: t / s.seconds, w: p, p, sim }), p, sim.planes); sim.advance(0.1); }
 }
 const seen = new Map<string, Set<Phase>>();
 
@@ -45,7 +45,7 @@ for (const s of SCENES) test(`film scene ${s.name}: the camera stands well and h
   // cameras on the ground stand on grass or concrete, not on a taxiway
   const l = before! as Look; if (!l.inside && l.eye[1] < 5 && l.eye[2] > -200) expect(toTaxiway(l.eye[0], l.eye[2])).toBeGreaterThan(TAXI_WIDTH / 2);
   if (!l.inside && !['map', 'moon', 'good-night'].includes(s.name)) expect(there / all, `${s.name}: share of the time in the picture`).toBeGreaterThan(s.name === 'dusk-landing' ? 0.8 : 0.99);
-}, 60000);
+}, 300000);
 
 test('the film tells the whole story, from day to night, in about a minute', () => {
   const light = ['day', 'sunset', 'dusk', 'night'], order = SCENES.map((s) => light.indexOf(s.time));

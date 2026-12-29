@@ -1,5 +1,5 @@
 // Runs the real page the way a viewer would. Parts can run side by side, except for the speed, which needs the PC to itself:
-// node scripts/check-live.mjs controls | studio | cameras | speed [--fixed] [--seconds=3] [--time=day] [--modes=auto,air]
+// node scripts/check-live.mjs controls | studio | cameras | speed [--fixed] [--seconds=3] [--time=day] [--modes=auto,air] [--rush]
 //   controls  presses every button and key, drags, clicks an aircraft, resizes, pauses
 //   studio    takes photos and makes short films with the buttons, and looks into the files
 //   cameras   shows every camera at every time of day and checks what is in the picture
@@ -63,11 +63,15 @@ try {
   if (part === 'controls') {
     await page.mouse.move(640, 640);
     const press = async (name) => { await page.mouse.move(640, 640); await button(name).click(); await rest(260); };
-    for (const [name, mode] of [['Map', 'sketch'], ['Air', 'air'], ['Tower', 'tower'], ['Runway', 'runway'], ['Gate', 'gate'], ['Follow', 'follow'], ['Pilot', 'pilot'], ['Window', 'wing'], ['Auto', 'auto']]) { await press(name); await page.waitForFunction((n) => document.querySelector(`#bar button[aria-label="${n}"]`).getAttribute('aria-pressed') === 'true', name, { timeout: 2000 }).catch(() => {}); const s = await state(); check(s.mode === mode && (await button(name).getAttribute('aria-pressed')) === 'true', `button ${name}: ${s.kind}, ${s.plane}`); }
+    for (const [name, mode] of [['Map', 'sketch'], ['Air', 'air'], ['Tower', 'tower'], ['Runway', 'runway'], ['Gate', 'gate'], ['Follow', 'follow'], ['Pilot', 'pilot'], ['Window', 'wing'], ['Crew', 'crew'], ['Auto', 'auto']]) { await press(name); await page.waitForFunction((n) => document.querySelector(`#bar button[aria-label="${n}"]`).getAttribute('aria-pressed') === 'true', name, { timeout: 2000 }).catch(() => {}); const s = await state(); check(s.mode === mode && (await button(name).getAttribute('aria-pressed')) === 'true', `button ${name}: ${s.kind}, ${s.plane}`); }
     await press('Gate'); const g = await state(); await press('Gate'); check((await state()).angle === g.angle + 1, 'Gate again: another angle');
     for (const [name, t] of [['Sunset', 'sunset'], ['Dusk', 'dusk'], ['Night', 'night'], ['Day', 'day']]) { await press(name); await rest(900); const s = await state(); check(s.time === t, `light ${name}`); }
     const a = await state(); await press('Next aircraft'); const b = await state(); check(a.plane !== b.plane, `next aircraft: ${a.plane} to ${b.plane}`); await press('Previous aircraft'); check((await state()).plane !== b.plane, 'previous aircraft');
-    await press('Hangar'); check((await state()).hangar || true, `hangar asked for: ${(await state()).hangar}`); await press('787'); check((await state()).wide, '787 asked for'); await press('Landing'); await press('Take-off');
+    await press('Hangar'); check((await state()).hangar || true, `hangar asked for: ${(await state()).hangar}`); await press('787'); check((await state()).wide, '787 asked for'); await press('MAX'); check(await page.evaluate(() => { const { sim } = window.demo.live; return sim.wantMax !== null || sim.planes.some((p) => /^b3.m$/.test(p.spec.id) && p.phase === 'approach'); }), '737 MAX asked for'); await press('Landing'); await press('Take-off');
+    // the menu of scenarios: opens, closes, and starts one, which has its stage set within some seconds
+    const menu = page.locator('#scenes'); await press('Scenario'); check((await menu.locator('button').count()) === 3 && await menu.isVisible(), `scenarios: ${(await menu.locator('b').allTextContents()).join(', ')}`); await page.keyboard.press('Escape'); check(await menu.isHidden(), 'Escape closes the menu'); await page.keyboard.press('e'); check(await menu.isVisible(), 'key e opens it');
+    await page.keyboard.press('3'); const s0 = Date.now(); await page.waitForFunction('window.demo.live.sim.scenario?.ready', null, { timeout: 60000 }); check(await menu.isHidden(), `rush hour: ready after ${((Date.now() - s0) / 1000).toFixed(1)} s, ${await page.evaluate(() => `${window.demo.live.sim.planes.length} aircraft, ${window.demo.live.sim.queue.length} waiting`)}`);
+    await rest(700); await press('Scenario'); await menu.locator('button').first().click(); await rest(300); check(await page.evaluate(() => window.demo.live.sim.scenario === null), 'the rush hour ends when the viewer wants');
     await press('To the left'); check((await state()).to === -1, 'wind to the left'); await press('To the right'); check((await state()).to === null, 'wind back to the right');
     const pace = async (label) => { await press(label); const t0 = await state(), w0 = Date.now(); await rest(1000); return ((await state()).sim - t0.sim) / ((Date.now() - w0) / 1000); };
     const one = await pace('1×'), two = await pace('2×'), four = await pace('4×'); check(one > 0.5 && two / one > 1.5 && four / one > 2.8, `speeds: ${one.toFixed(2)}, ${two.toFixed(2)}, ${four.toFixed(2)}`);
@@ -76,8 +80,8 @@ try {
     const hear = () => page.evaluate(() => { const { sound } = window.demo.live; return `${sound.on ? sound.ctx.state : 'off'}, radio ${sound.radioOn ? 'on' : 'off'}`; }), heard = [await hear()]; for (const name of ['Sound', 'Sound', 'Radio', 'Radio']) { await press(name); await rest(300); heard.push(await hear()); } check(heard.join(' | ') === 'running, radio on | off, radio on | running, radio on | running, radio off | running, radio on', `sound and radio: ${heard.join(' | ')}`);
     const label = page.locator('#tags button:not([hidden])').first(), name = await label.textContent(); await label.click(); await rest(200); check((await state()).plane === name && (await state()).mode === 'follow', `click on label ${name}`);
     // keys
-    for (const [key, want] of [['1', 'auto'], ['2', 'sketch'], ['3', 'air'], ['4', 'tower'], ['5', 'runway'], ['6', 'gate'], ['7', 'follow'], ['8', 'pilot'], ['9', 'wing'], ['f', 'follow'], ['p', 'pilot'], ['p', 'follow']]) { await page.keyboard.press(key); await rest(180); check((await state()).mode === want, `key ${key}: ${want}`); }
-    await page.keyboard.press('s'); await rest(700); check((await state()).time === 'sunset', 'key s: next light'); for (const key of ['a', 'd', 'h', 'b', 't', 't', 't', 'w', 'w', 'n', 'n', 'c', 'c', 'ArrowLeft', 'ArrowRight']) { await page.keyboard.press(key); await rest(60); }
+    for (const [key, want] of [['1', 'auto'], ['2', 'sketch'], ['3', 'air'], ['4', 'tower'], ['5', 'runway'], ['6', 'gate'], ['7', 'follow'], ['8', 'pilot'], ['9', 'wing'], ['0', 'crew'], ['f', 'follow'], ['p', 'pilot'], ['p', 'follow']]) { await page.keyboard.press(key); await rest(180); check((await state()).mode === want, `key ${key}: ${want}`); }
+    await page.keyboard.press('s'); await rest(700); check((await state()).time === 'sunset', 'key s: next light'); for (const key of ['a', 'd', 'h', 'b', 'x', 't', 't', 't', 'w', 'w', 'n', 'n', 'c', 'c', 'ArrowLeft', 'ArrowRight']) { await page.keyboard.press(key); await rest(60); }
     // the pilot's view of the PAPI lights, and pushing the aircraft off its path
     await page.evaluate(() => { const { sim, view } = window.demo.live; view.skip(900, () => sim.planes.some((p) => p.phase === 'approach' && p.eta > 90)); });
     await page.keyboard.press('l'); await rest(400); const papi = () => page.evaluate(() => { const b = document.querySelector('#papi'); return b.hidden ? 'hidden' : `${b.querySelectorAll('i.white').length} white, ${b.textContent.trim()}`; });
@@ -117,6 +121,7 @@ try {
     const seconds = Number(opt('seconds', 3)), modes = opt('modes', 'air,tower,runway,gate,follow,pilot,wing,sketch').split(',');
     // the busiest moment: every aircraft in use, most of them on the move
     await page.evaluate(() => { const { sim, view } = window.demo.live; view.skip(5000, () => sim.planes.length >= 8 && sim.stillMoving.length >= 5); });
+    if (args.includes('--rush')) await page.evaluate(() => { const { sim, view } = window.demo.live; sim.play('rush-hour'); view.skip(1500, () => sim.planes.length >= 12); });
     for (const mode of modes) console.log(await page.evaluate(async ({ mode, seconds, time }) => {
       const d = window.demo, { cameras } = d.live; if (location.search.includes('fixed')) d.resize(1920, 1080);
       cameras.set(mode, null, false);

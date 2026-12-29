@@ -7,6 +7,7 @@
 //        --scene=hot-air makes a film of one scene only, --size=960x540 a smaller one.
 // node scripts/render-film.mjs check [--out=file.mp4]    decodes the film and compares every picture with its frames
 // --draft makes a small, quick version of everything, in .cache/film-draft/
+// --long takes the scenes of the film with sound, in .cache/film-long/; scripts/film-sound.mjs makes the rest of that film
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
@@ -15,28 +16,42 @@ import { toX, toY } from './lib/drawing.mjs';
 import { launchEdge, localServer } from './lib/edge.mjs';
 
 const args = process.argv.slice(2), opt = (n, d) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d, [part = 'sheet', ...only] = args.filter((a) => !a.startsWith('--'));
-const root = path.resolve(import.meta.dirname, '..'), draft = args.includes('--draft'), store = path.join(root, '.cache', draft ? 'film-draft' : 'film'), shots = path.join(root, 'shots');
+const root = path.resolve(import.meta.dirname, '..'), draft = args.includes('--draft'), long = args.includes('--long'), store = path.join(root, '.cache', `film${long ? '-long' : ''}${draft ? '-draft' : ''}`), shots = path.join(root, 'shots');
 const problems = [], samples = Number(opt('samples', part === 'sheet' || draft ? 6 : 32)), [W, H] = opt('size', draft ? '640x360' : '1920x1080').split('x').map(Number), FPS = 30, one = opt('scene');
 
+/** The window in which the control panel is shown: 1440 x 810 units, 1920 x 1080 pixels. */
+const SCREEN = { viewport: { width: 1440, height: 810 }, deviceScaleFactor: 4 / 3 };
 /** The real page, without its controls. Chance is replaced by numbers that repeat, so that every run gives the same film. */
 async function open() {
   const server = await createServer({ root, server: { port: 0, open: false, watch: null, hmr: false }, logLevel: 'error' }); await server.listen();
-  const browser = await launchEdge(), page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const browser = await launchEdge(), page = await browser.newPage(long ? SCREEN : { viewport: { width: 640, height: 360 } });
   page.on('pageerror', (e) => problems.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text().slice(0, 700)); });
   await page.addInitScript(() => { let s = 12345; Math.random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; });
   await page.goto(`${server.resolvedUrls.local[0]}?capture&planes=8${part === 'frames' && !draft ? '&sharp=1' : ''}`);
   await page.waitForFunction('window.demo || document.querySelector("#status")?.textContent.startsWith("Could not")', null, { timeout: 90000 });
-  const scenes = await page.evaluate(() => window.demo.film.scenes.map((s) => ({ name: s.name, seconds: s.seconds, time: s.time, melt: s.melt })));
-  return { page, scenes: scenes.filter((s) => (only.length ? only.some((o) => o.split('@')[0] === s.name) : s.name !== 'hot-air')), close: async () => { await browser.close(); await server.close(); } };
+  const scenes = await page.evaluate((long) => window.demo.film[long ? 'long' : 'scenes'].map((s) => ({ name: s.name, seconds: s.seconds, time: s.time, melt: s.melt, panel: !!s.panel })), long);
+  // a page can play only one scene with the control panel
+  const fresh = async () => { await page.reload(); await page.waitForFunction('window.demo', null, { timeout: 90000 }); };
+  return { page, fresh, scenes: scenes.filter((s) => (only.length ? only.some((o) => o.split('@')[0] === s.name) : s.name !== 'hot-air')), close: async () => { await browser.close(); await server.close(); } };
 }
 
 if (part === 'sheet') {
   await mkdir(shots, { recursive: true });
-  const { page, scenes, close } = await open(), columns = Number(opt('columns', 4)), [w, h] = opt('size', '480x270').split('x').map(Number);
+  const { page, scenes, fresh, close } = await open(), columns = Number(opt('columns', 4)), [w, h] = opt('size', '480x270').split('x').map(Number);
   try {
     for (const s of scenes) {
-      const r = await page.evaluate(async ({ name, samples, columns, rows, w, h }) => {
-        const d = window.demo, scene = d.film.scenes.find((x) => x.name === name), t0 = performance.now(); d.resize(w, h);
+      if (s.panel) {
+        // the page itself, with everything that lies over the picture
+        await fresh(); const seconds = opt('at')?.split(',').map(Number) ?? Array.from({ length: columns * Number(opt('rows', 2)) }, (_, i, a) => (s.seconds - 0.05) * (i / (columns * Number(opt('rows', 2)) - 1)));
+        await page.evaluate(async (name) => { const d = window.demo; d.resize(960, 540); window.play = await d.film.open(name); window.nr = 0; }, s.name);
+        for (const [i, t] of seconds.entries()) {
+          const text = await page.evaluate(async ({ t, samples }) => { const { play } = window, n = Math.max(1, Math.round(t * 30)); while (window.nr < n - 1) { await play.skip(); window.nr++; } if (window.nr < n) { window.demo.pipe.cut(); await play.frame(samples); window.nr++; } play.old.style.opacity = play.over; const p = play.cameras.plane; return `${play.t.toFixed(1)}: ${play.cameras.kind} ${p?.flight ?? ''} ${p?.spec.id ?? ''} ${p?.phase ?? ''} | ${document.querySelector('#news').textContent}`; }, { t, samples });
+          await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `sheet-${s.name}-${i}.jpg`), type: 'jpeg', quality: 85, scale: 'css' }); console.log(`${s.name} ${text}`);
+        }
+        await fresh(); continue;
+      }
+      const r = await page.evaluate(async ({ name, samples, columns, rows, w, h, long }) => {
+        const d = window.demo, scene = long ? d.film.named(name) : d.film.scenes.find((x) => x.name === name), t0 = performance.now(); d.resize(w, h);
         const play = await d.film.player().open(scene), n = columns * rows, sheet = Object.assign(document.createElement('canvas'), { width: columns * w, height: rows * h }), c = sheet.getContext('2d'), text = [];
         c.font = '600 15px Segoe UI'; let done = 0;
         for (let i = 0; i < n; i++) {
@@ -49,7 +64,7 @@ if (part === 'sheet') {
         play.close();
         return { jpg: sheet.toDataURL('image/jpeg', 0.88).split(',')[1], text: `${p2(play.plane)} | ${text.join(' | ')}`, ms: performance.now() - t0 };
         function p2(p) { return `${p.flight} ${p.livery} ${p.spec.id}`; }
-      }, { name: s.name, samples, columns, rows: Number(opt('rows', 2)), w, h });
+      }, { name: s.name, samples, columns, rows: Number(opt('rows', 2)), w, h, long });
       await writeFile(path.join(shots, `sheet-${s.name}.jpg`), Buffer.from(r.jpg, 'base64')); console.log(`${s.name} (${s.seconds} s, ${s.time}): ${r.text}, ${(r.ms / 1000).toFixed(1)} s`);
     }
   } catch (e) { console.log('stopped:', e.message.slice(0, 900)); } finally { await close(); }
@@ -69,7 +84,7 @@ if (part === 'still') {
   } catch (e) { console.log('stopped:', e.message.slice(0, 900)); } finally { await close(); }
 }
 if (part === 'frames') {
-  const { page, scenes, close } = await open(), begun = Date.now(); let made = 0;
+  const { page, scenes, fresh, close } = await open(), begun = Date.now(); let made = 0;
   // the drawing as a net of points on the ground: where each lies on the photo at first, and where once it is bent onto the airport
   const S = 1.347, x0 = -1057 * S, z0 = -775 * S, NX = 80, NZ = 62, net = [];
   for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const x = x0 + (2045 * S * i) / NX, z = z0 + (1600 * S * j) / NZ; net.push(x, z, i / NX, j / NZ, toX(x, z) / 2045, toY(x, z) / 1600); }
@@ -79,9 +94,12 @@ if (part === 'frames') {
       const dir = path.join(store, s.name), want = Math.round(s.seconds * FPS), have = existsSync(dir) ? (await readdir(dir)).length : 0;
       if (have === want && !args.includes('--again')) { console.log(`${s.name}: all ${want} frames are there`); continue; }
       await rm(dir, { recursive: true, force: true }); await mkdir(dir, { recursive: true });
-      const t0 = Date.now(), total = await page.evaluate(async ({ name, samples, W, H, net, NX, NZ }) => {
-        const d = window.demo, T = d.THREE, scene = d.film.scenes.find((x) => x.name === name), canvas = document.querySelector('#view'); d.resize(W, H);
-        const play = await d.film.player().open(scene), ease = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+      if (s.panel) await fresh();
+      const t0 = Date.now(), total = await page.evaluate(async ({ name, samples, W, H, net, NX, NZ, long }) => {
+        const d = window.demo, T = d.THREE, canvas = document.querySelector('#view'); d.resize(W, H);
+        // an old picture that fades out over the new one is part of the frame
+        const both = new OffscreenCanvas(W, H).getContext('2d', { alpha: false }), jpg = async () => { const b = await both.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.96 }), u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(t); };
+        const play = long ? await d.film.open(name) : await d.film.player().open(d.film.scenes.find((x) => x.name === name)), ease = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
         let paper = null;
         if (name === 'map') {
           const g = new T.BufferGeometry(), at = [], a = [], b = [], idx = []; for (let i = 0; i < net.length; i += 6) { at.push(net[i], 0, net[i + 1]); a.push(net[i + 2], net[i + 3]); b.push(net[i + 4], net[i + 5]); }
@@ -98,10 +116,11 @@ if (part === 'frames') {
         for (let n = 1; n <= play.frames; n++) {
           if (paper && n / 30 < 2.4) { play.skip(); d.camera.updateMatrixWorld(true); d.pipe.cut(); } else await play.frame(samples);
           paper?.(n / 30);
-          await window.keep(name, n, canvas.toDataURL('image/jpeg', 0.96).split(',')[1]);
+          if (play.over > 0) { both.globalAlpha = 1; both.drawImage(canvas, 0, 0); both.globalAlpha = play.over; both.drawImage(play.old, 0, 0, W, H); await window.keep(name, n, await jpg()); }
+          else await window.keep(name, n, canvas.toDataURL('image/jpeg', 0.96).split(',')[1]);
         }
-        play.close(); return play.frames;
-      }, { name: s.name, samples, W, H, net, NX, NZ });
+        play.close?.(); return play.frames;
+      }, { name: s.name, samples, W, H, net, NX, NZ, long }); if (s.panel) await fresh();
       made += total; console.log(`${s.name}: ${total} frames, ${((Date.now() - t0) / 1000 / total).toFixed(2)} s each; ${((Date.now() - begun) / 60000).toFixed(1)} minutes so far`);
     }
   } catch (e) { console.log('stopped:', e.message.slice(0, 900)); } finally { await close(); }

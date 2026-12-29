@@ -39,7 +39,7 @@ export class Studio {
   constructor(private readonly s: Borrowed, private readonly panel: HTMLElement) { this.recorder = new Recorder(s.world, s.pipe, s.camera); }
 
   /** What a photographer would set: the aircraft sharp, things far in front of it and behind it a little soft. */
-  private lens(): Lens {
+  lens(): Lens {
     const { cameras: c, camera, view } = this.s, p = c.plane, close = c.kind === 'follow' || c.kind === 'runway' || c.kind === 'gate' || c.kind === 'tower';
     if (!p || !close) return { aperture: 0, distance: 100 };
     const w = view.where(p), f = p.spec.wheelbase * 0.45;

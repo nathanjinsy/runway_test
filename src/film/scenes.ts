@@ -4,7 +4,9 @@
  * check every camera: the same seed always gives the same flights.
  */
 import type { Plane } from '../sim/plane';
-import { FLEET, Traffic, type TrafficOptions } from '../sim/traffic';
+import type { ScenarioKind } from '../sim/scenario';
+import { Traffic, type TrafficOptions } from '../sim/traffic';
+import type { Spec } from '../sim/specs';
 import { SKETCH_ORIGIN, SKETCH_SCALE } from '../sim/layout';
 import type { TimeName } from '../world/atmosphere';
 import type { V3 } from '../view/spots';
@@ -21,14 +23,16 @@ export interface Look {
   inside?: true;
 }
 export interface Scene {
-  name: string; time: TimeName; traffic: Pick<TrafficOptions, 'seed' | 'dir'>;
+  name: string; time: TimeName; traffic: Pick<TrafficOptions, 'seed' | 'dir'> & Partial<TrafficOptions>;
+  /** A special event, and when it is called, in seconds of the simulation. */
+  play?: readonly [ScenarioKind, number] | undefined;
   seconds: number;
   /** Seconds during which the scene before it melts into this one; 0 is a plain cut. */
   melt: number;
   /** The aircraft the scene is about, once its moment has come, and how many seconds before that moment the scene begins. */
   moment: (p: Plane, sim: Traffic) => boolean; lead: number;
   /** `t` seconds and `u`, from 0 to 1, since the scene began. */
-  look: (s: { t: number; u: number; w: Where; p: Plane }) => Look;
+  look: (s: { t: number; u: number; w: Where; p: Plane; sim: Traffic }) => Look;
   /** Out of a cabin window: the live camera knows how. */
   window?: { side: 1 | -1 };
   /** Area with sharp shadows when it is not the aircraft's surroundings. */
@@ -39,17 +43,18 @@ export interface Scene {
   line?: (u: number) => number;
 }
 
-const DEG = Math.PI / 180, clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const DEG = Math.PI / 180, clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** Starts and ends gently. */
-const ease = (k: number) => { const t = clamp(k); return t * t * t * (t * (t * 6 - 15) + 10); };
-const mix3 = (a: V3, b: V3, k: number): V3 => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
+export const ease = (k: number) => { const t = clamp(k); return t * t * t * (t * (t * 6 - 15) + 10); };
+export const mix3 = (a: V3, b: V3, k: number): V3 => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
 /** A point given in metres ahead of, above and to the right of an aircraft. */
-const by = (w: Where, [ahead, up, right]: V3): V3 => { const c = Math.cos(w.heading), s = Math.sin(w.heading); return [w.x + c * ahead - s * right, w.y + up, w.z + s * ahead + c * right]; };
-const middle = (p: Plane, w: Where): V3 => by(w, [p.spec.wheelbase + p.spec.overhang - p.spec.length / 2, 6.5, 0]);
+export const by = (w: Where, [ahead, up, right]: V3): V3 => { const c = Math.cos(w.heading), s = Math.sin(w.heading); return [w.x + c * ahead - s * right, w.y + up, w.z + s * ahead + c * right]; };
+export const middle = (p: Plane, w: Where): V3 => by(w, [p.spec.wheelbase + p.spec.overhang - p.spec.length / 2, 6.5, 0]);
 /** The slight unrest of a camera held by a person, in metres at the thing it looks at. */
-const hand = (at: V3, eye: V3, fov: number, t: number, k = 1): V3 => { const a = Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) * fov * DEG * 0.0055 * k; return [at[0] + a * (Math.sin(t * 0.83) + 0.6 * Math.sin(t * 1.91 + 1)), at[1] + a * 0.7 * (Math.sin(t * 0.67 + 2) + 0.5 * Math.sin(t * 2.23)), at[2] + a * (Math.sin(t * 0.71 + 4) + 0.6 * Math.sin(t * 1.7 + 3))]; };
+export const hand = (at: V3, eye: V3, fov: number, t: number, k = 1): V3 => { const a = Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) * fov * DEG * 0.0055 * k; return [at[0] + a * (Math.sin(t * 0.83) + 0.6 * Math.sin(t * 1.91 + 1)), at[1] + a * 0.7 * (Math.sin(t * 0.67 + 2) + 0.5 * Math.sin(t * 2.23)), at[2] + a * (Math.sin(t * 0.71 + 4) + 0.6 * Math.sin(t * 1.7 + 3))]; };
 /** Lens that lets something of this length fill a share of the picture's width. */
-const lens = (eye: V3, at: V3, length: number, share: number) => { const d = Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]); return (2 * Math.atan(length / share / 2 / Math.max(20, d) / (16 / 9))) / DEG; };
+export const lens = (eye: V3, at: V3, length: number, share: number) => { const d = Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]); return (2 * Math.atan(length / share / 2 / Math.max(20, d) / (16 / 9))) / DEG; };
 /** Looks a little above something, so that it sits lower in the picture: by this share of the picture's height. */
 const above = (at: V3, eye: V3, fov: number, share: number): V3 => [at[0], at[1] + Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]) * 2 * Math.tan((fov * DEG) / 2) * share, at[2]];
 const landing = (way: string, livery: string) => (p: Plane) => p.phase === 'rollout' && p.way === way && p.livery === livery;
@@ -143,13 +148,16 @@ export const HOT_AIR: Scene = {
   look: ({ t, w, p }) => { const eye: V3 = [-1262, 5.5, 74], m = middle(p, w), fov = 3.4; return { eye, at: hand([m[0] + 40, 6.5, m[2]], eye, fov, t, 0.5), fov, open: 0 }; },
 };
 export const FRAME = 1 / 30;
-export const framesOf = (s: Scene) => Math.round(s.seconds / FRAME);
+export const framesOf = (s: Pick<Scene, 'seconds'>) => Math.round(s.seconds / FRAME);
 /** Length of the finished film: melting scenes overlap. */
 export const filmSeconds = (list: readonly Scene[] = SCENES) => list.reduce((n, s, i) => n + s.seconds - (i ? s.melt : 0), 0);
 
-export const trafficOf = (s: Scene) => new Traffic({ maxPlanes: 8, fleet: FLEET, loopEvery: 0, ...s.traffic });
+/** The fleet of the days when the film was made, before the 737 MAX came. */
+const FLEET: readonly Spec['id'][] = ['a321', 'b738', 'a321', 'b738', 'b763', 'b763f', 'a321', 'b738', 'a321', 'b738', 'b763', 'b788'];
+type Told = Pick<Scene, 'traffic' | 'play' | 'moment' | 'lead'>;
+export const trafficOf = (s: Pick<Told, 'traffic' | 'play'>) => { const sim = new Traffic({ maxPlanes: 8, fleet: FLEET, loopEvery: 0, ...s.traffic }); if (s.play) { sim.advance(s.play[1]); sim.play(s.play[0]); } return sim; };
 /** Simulation time at which a scene begins, and the aircraft it is about. */
-export function findScene(s: Scene, limit = 1500): { begins: number; id: number } | null {
+export function findScene(s: Told, limit = 1500): { begins: number; id: number } | null {
   const sim = trafficOf(s);
   while (sim.time < limit) { sim.step(); const p = sim.planes.find((q) => s.moment(q, sim)); if (p) return { begins: sim.time - s.lead, id: p.id }; }
   return null;

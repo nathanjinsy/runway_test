@@ -29,7 +29,7 @@ function toPaint(x: number, z: number): number {
 
 const passenger = STANDS.filter((s) => s.kind === 'passenger'), cargo = STANDS.filter((s) => s.kind === 'cargo');
 const all: [string, Route][] = [];
-for (const spec of [SPECS.a321, SPECS.b738, SPECS.b763]) {
+for (const spec of [SPECS.a321, SPECS.b738, SPECS.b37m, SPECS.b39m, SPECS.b763]) {
   for (const way of Object.keys(ARRIVALS) as ArrivalWay[]) {
     for (const s of STANDS) all.push([`${way} to ${s.id}, ${spec.id}`, arrivalRoute(way, spec, s, null)]);
     if (spec.small) for (const pad of ['P1', 'P2'] as const) for (const s of standsBeyond(pad, ARRIVALS[way].dir, 'passenger')) all.push([`${way} by circle ${pad} to ${s.id}, ${spec.id}`, arrivalRoute(way, spec, s, pad)]);
@@ -61,6 +61,7 @@ describe('routes', () => {
       const spec = Object.values(SPECS).find((q) => name.endsWith(q.id)) ?? SPECS.a321;
       expect(r.stops.length, name).toBeGreaterThan(2);
       for (const stop of r.stops) {
+        if (stop.halt) { expect(Math.abs(r.track.pz(stop.s)), `${name}: an emergency stops on runway 1`).toBeLessThan(1); continue; }
         for (let back = 0; back <= tailLength(spec); back += 3) expect(isRunway(blockAt(r.track.px(stop.s - back), r.track.pz(stop.s - back)) ?? ''), `${name} stop at ${stop.s}`).toBe(false);
         if (stop.runway) {
           const nose = r.track.pz(stop.s + spec.overhang), runway = runwayOf(stop.runway);

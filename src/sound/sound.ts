@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import { CALLS } from '../sim/phrases';
 import type { Plane } from '../sim/plane';
 import { Radio, type Say } from '../sim/radio';
+import { BANGS } from '../sim/scenario';
 import type { Traffic } from '../sim/traffic';
 import type { Kind } from '../view/director';
 import type { TimeName } from '../world/atmosphere';
@@ -12,7 +13,7 @@ import { Bank, RadioPlayer } from './speech';
 
 /** What the listener sees, and from where. */
 export interface Scene { camera: THREE.PerspectiveCamera; kind: Kind | 'sketch' | 'fixed'; plane: Plane | null; time: TimeName; /** Where an aircraft is drawn. */ where(p: Plane): { x: number; y: number; z: number; heading: number } }
-interface Known { phase: string; noseUp: number; gear: number; y: number; v: number; called: Set<string> }
+interface Known { /** Seconds since birds hit an engine. */ struck?: number; phase: string; noseUp: number; gear: number; y: number; v: number; called: Set<string> }
 /** A diesel engine: a tug or another vehicle nearby. */
 interface Motor { tone: OscillatorNode; level: GainNode; side: StereoPannerNode; beepAt: number }
 
@@ -34,6 +35,7 @@ export class Sound {
   private readonly wind: { level: GainNode; band: BiquadFilterNode }; private readonly cabin: { level: GainNode; band: BiquadFilterNode; pump: GainNode; motor: GainNode; motorTone: OscillatorNode; hum: GainNode };
   private readonly nature = new Map<'birds' | 'crickets', GainNode>();
   private readonly jets = new Map<number, Jet>(); private readonly known = new Map<Plane, Known>(); private readonly motors: Motor[] = [];
+  private readonly siren: { tone: OscillatorNode; level: GainNode; side: StereoPannerNode };
   private eye = ''; private last = -1; private bellAt = 0; private flaps = 0;
   private wanted = true; private voices = true; private stopped = false; private going = false;
 
@@ -58,6 +60,7 @@ export class Sound {
     for (let i = 0; i < MOTORS; i++) {
       const m: Motor = { tone: tone('sawtooth', 34 + i * 3), level: gain(0), side: c.createStereoPanner(), beepAt: 0 }, box = filter('lowpass', 340, 1.1), rattle = gain(0.5); m.tone.connect(box); noise(noises.pink, 0.8 + i * 0.1).connect(rattle).connect(box); box.connect(m.level).connect(m.side).connect(this.outside); this.motors.push(m);
     }
+    this.siren = { tone: tone('sawtooth', 700), level: gain(0), side: c.createStereoPanner() }; this.siren.tone.connect(filter('bandpass', 1150, 0.9)).connect(this.siren.level).connect(this.siren.side).connect(this.outside); this.siren.side.connect(this.hall);
     for (const name of ['birds', 'crickets'] as const) {
       const level = gain(0); level.connect(this.outside); this.nature.set(name, level);
       this.loading.push(fetch(`${base}sound/${name}.webm`).then(async (r) => { if (!r.ok) throw new Error(`${name}: ${r.status}`); noise(seamless(c, await c.decodeAudioData(await r.arrayBuffer()))).connect(level); }).catch((e: unknown) => console.warn(e)));
@@ -68,7 +71,7 @@ export class Sound {
   get on() { return this.wanted; }
   get radioOn() { return this.voices; }
   /** The browser still waits for a click before it lets the page be heard. */
-  get blocked() { return this.wanted && !this.stopped && this.ctx.state === 'suspended' && !this.going; }
+  get blocked() { return this.ctx instanceof AudioContext && this.wanted && !this.stopped && this.ctx.state === 'suspended' && !this.going; }
   setOn(on: boolean) { this.wanted = on; if (!on) this.player.stop(); this.follow(); }
   setRadio(on: boolean) { this.voices = on; if (!on) this.player.stop(); }
   /** While time stands still, or a film is being made, or the page is hidden, there is silence. */
@@ -148,6 +151,9 @@ export class Sound {
         if (here && scene.kind === 'wing' && p.phase !== k.phase) { if (p.phase === 'line-up') this.shots.chime(this.inside, 2); if (p.phase === 'parked') this.shots.chime(this.inside, 1); }
         if (here && scene.kind === 'pilot') this.callOut(p, k);
       }
+      const c = this.sim.scenario, since = c?.star === p && p.failed ? this.sim.time - c.struck : -1;
+      if (since >= 0 && jet && heard) { const n = BANGS.filter((b) => since >= b && (k.struck ?? -1) < b).length; if (n) { this.shots.bang(jet.input, 1); if (here) { this.shots.clunk(this.inside, 2.4); if ((k.struck ?? -1) < 0) this.shots.chime(this.inside, 1); } } }
+      k.struck = since;
       if (p.phase === 'parked') k.called.clear();
       k.phase = p.phase; k.noseUp = p.noseUp; k.gear = p.gear; k.y = p.y; k.v = p.v;
     }
@@ -178,8 +184,13 @@ export class Sound {
         for (const u of c.units) if (u.kind !== 'person' && u.v > 0.05) { const [x, z] = u.at(u.s); near.push({ w: place(x, 1, z), v: u.v, back: u.rearFirst && u.s > u.s0 }); }
         const b = c.bridge; if (b && b.k !== b.k0 && now > this.bellAt) { const w = place(c.stand.x, 5, c.stand.stopZ), l = 0.12 * (12 / Math.max(12, w.ear)); if (l > 0.004) { this.shots.bell(this.outside, l); this.bellAt = now + 0.62; } }
       }
+      for (const c of [...this.sim.yard.vans, ...this.sim.yard.others]) if (c.v > 0.1) near.push({ w: place(c.x, 1, c.z), v: c.v, back: false });
+      for (const t of this.sim.rescue.trucks) if (t.v > 0.05) { const w = place(t.x, 1.5, t.z); near.push({ w: { ...w, ear: w.ear * 0.6 }, v: 3 + t.v * 0.5, back: t.rear }); }
       near.sort((a, b) => a.w.ear - b.w.ear);
     }
+    // the long wail of an American siren, up and down once every four and a half seconds
+    const r = this.sim.rescue, s = this.siren, first = r.trucks[0]!, w = r.hurry && this.sim.time > 0 ? place(first.x, 4, first.z) : null, loud = w ? 0.085 * clamp(60 / Math.max(45, w.ear), 0, 1) ** 1.2 * (inside ? 0.5 : 1) : 0;
+    glide(s.level.gain, loud < 0.0015 ? 0 : loud, now, 0.25); if (w) { glide(s.tone.frequency, 620 + 720 * (0.5 - 0.5 * Math.cos((now * 2 * Math.PI) / 4.5)), now, 0.05); glide(s.side.pan, w.pan, now, 0.1); }
     this.motors.forEach((m, i) => {
       const n = near[i], l = n ? 0.5 * clamp(11 / Math.max(9, n.w.ear), 0, 1) ** 1.15 : 0; glide(m.level.gain, l < 0.004 ? 0 : l, now, 0.15); if (!n) return;
       glide(m.tone.frequency, 31 + i * 2 + n.v * 5.5, now, 0.2); glide(m.side.pan, n.w.pan, now, 0.1);

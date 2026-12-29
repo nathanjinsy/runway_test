@@ -135,7 +135,7 @@ export function createGround(renderer: THREE.WebGLRenderer, base: string): Groun
     uWet: { value: 0 }, uDetail: { value: 1 },
     uRefl: { value: null }, uReflOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
     uAO: { value: null }, uAOOn: { value: 0 }, uAORect: { value: new THREE.Vector4() },
-    uPlaneAO: { value: null }, uPlaneN: { value: 0 }, uPlane: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPlaneK: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+    uPlaneAO: { value: null }, uPlaneKinds: { value: 1 }, uPlaneN: { value: 0 }, uPlane: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPlaneK: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
     cGrass: col(), cGrassDry: col(), cIsland: col(), cLoop: col(), cRunway: col(), cShoulder: col(), cConcrete: col(), cApron: col(), cDark: col(), cRunup: col(), cField: col(),
   };
 
@@ -166,10 +166,10 @@ export function createGround(renderer: THREE.WebGLRenderer, base: string): Groun
         for (int i = 0; i < uPlaneN; i++) { vec3 k2 = uPlaneK[i]; // strength, size of the shaded square, column in the texture
           vec2 rel = vW.xz - uPlane[i].xy; if (dot(rel, rel) > k2.y * k2.y * 0.5) continue;
           vec2 l = vec2(dot(rel, uPlane[i].zw), dot(rel, vec2(-uPlane[i].w, uPlane[i].z))) / k2.y + 0.5; if (max(abs(l.x - 0.5), abs(l.y - 0.5)) > 0.497) continue;
-          float k = mix(1.0, textureLod(uPlaneAO, vec2((l.x + k2.z) / 4.0, 1.0 - l.y), 0.0).r, k2.x); irradiance *= k; radiance *= mix(k, 1.0, 0.35);
+          float k = mix(1.0, textureLod(uPlaneAO, vec2((l.x + k2.z) / uPlaneKinds, 1.0 - l.y), 0.0).r, k2.x); irradiance *= k; radiance *= mix(k, 1.0, 0.35);
           if (uFloodOn > 0.0) {
             vec2 r2 = rel + awayQ * 4.5; vec2 l2 = vec2(dot(r2, uPlane[i].zw), dot(r2, vec2(-uPlane[i].w, uPlane[i].z))) / k2.y + 0.5;
-            float q = max(abs(l2.x - 0.5), abs(l2.y - 0.5)) > 0.497 ? 1.0 : textureLod(uPlaneAO, vec2((l2.x + k2.z) / 4.0, 1.0 - l2.y), 0.0).r;
+            float q = max(abs(l2.x - 0.5), abs(l2.y - 0.5)) > 0.497 ? 1.0 : textureLod(uPlaneAO, vec2((l2.x + k2.z) / uPlaneKinds, 1.0 - l2.y), 0.0).r;
             reflectedLight.directDiffuse *= mix(1.0, min(1.0, 0.12 + q * q * 0.6 + k * 0.28), k2.x * min(1.0, uFloodOn * 0.9));
           } }
         #endif
@@ -213,7 +213,7 @@ varying vec3 vW;
 uniform float uJitter;
 ${BEAMS_GLSL}
 uniform sampler2D uMapA, uMapB, uNoise, uRefl, uAO; uniform highp sampler2DArray uCol, uNor;
-uniform vec3 uMean[7]; uniform vec4 uRect, uRwy[3], uAORect; uniform vec2 uTouch[3]; uniform float uWet, uDetail, uReflOn, uAOOn; uniform vec2 uRes; uniform sampler2D uPlaneAO; uniform int uPlaneN; uniform vec4 uPlane[8]; uniform vec3 uPlaneK[8];
+uniform vec3 uMean[7]; uniform vec4 uRect, uRwy[3], uAORect; uniform vec2 uTouch[3]; uniform float uWet, uDetail, uReflOn, uAOOn; uniform vec2 uRes; uniform sampler2D uPlaneAO; uniform float uPlaneKinds; uniform int uPlaneN; uniform vec4 uPlane[8]; uniform vec3 uPlaneK[8];
 uniform vec3 cGrass, cGrassDry, cIsland, cLoop, cRunway, cShoulder, cConcrete, cApron, cDark, cRunup, cField;
 struct GS { vec3 col; float rough; vec2 n; float leaf; };
 vec2 gx, gy;

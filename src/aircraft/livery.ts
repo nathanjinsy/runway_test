@@ -163,7 +163,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   const door = (s: number, y0: number, y1: number, w: number, side: number, pane: boolean) => {
     const d = round(s, (y0 + y1) / 2, w, y1 - y0, 0.13);
     line((c) => { path(c, d, side); c.stroke(); }, 3.2, 0.72);
-    g.strokeStyle = 'rgba(120,124,130,0.6)'; g.lineWidth = 7; path(g, round(s, (y0 + y1) / 2, w + 0.12, y1 - y0 + 0.12, 0.17), side); g.stroke();
+    g.strokeStyle = l.outline ?? 'rgba(120,124,130,0.6)'; g.lineWidth = l.outline ? 11 : 7; path(g, round(s, (y0 + y1) / 2, w + 0.12, y1 - y0 + 0.12, 0.17), side); g.stroke();
     if (pane) {
       path(g, round(s, y0 + (y1 - y0) * 0.68, 0.17, 0.25, 0.07), side); g.fillStyle = '#0d1015'; g.fill();
       path(o, round(s, y0 + (y1 - y0) * 0.68, 0.17, 0.25, 0.07), side); o.fillStyle = 'rgb(150,14,0)'; o.fill();
@@ -193,8 +193,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   for (const side of [-1, 1]) for (const [s, y] of [[7.3, -0.9], [12.1, -1.0], [20.9, -1.1]] as const) { path(g, round((s * L) / 37.57, y * K, 0.16, 0.16, 0.079), side); g.fillStyle = 'rgba(90,94,100,0.8)'; g.fill(); }
 
   // bare metal at the very end of the tail
-  g.fillStyle = '#8d8a86'; g.fillRect(X(L - 0.82 * K), 0, W, H);
-  o.fillStyle = 'rgb(0,92,235)'; o.fillRect(X(L - 0.82 * K), 0, W, H);
+  if (d.tail.metal < L) { g.fillStyle = '#8d8a86'; g.fillRect(X(d.tail.metal), 0, W, H); o.fillStyle = 'rgb(0,92,235)'; o.fillRect(X(d.tail.metal), 0, W, H); }
 
   return { color: cc, orm: oc, bump: bc };
 }
@@ -239,8 +238,16 @@ export interface Livery {
   fin(f: FinArt): void;
   /** Colours of the engine covers and of the raised wing tips. */
   engine: string; tip: string;
-  /** Colour of the low ridge in front of a 737's fin. */
-  ridge?: string;
+  /** Colour of the second, lower blade, if it differs from the raised tip. */
+  blade?: string;
+  /** Writing on the engines, in pieces with their colours. */
+  engineText?: readonly (readonly [string, string])[];
+  /** Colours across the raised tip: along the chord and from root to end, 0 to 1. */
+  tipBands?: (chord: number, up: number) => string;
+  /** Colour of the edge that is painted round the doors. */
+  outline?: string;
+  /** Colour of the low ridge in front of a 737's fin, or several colours with the place where each begins, 0 to 1. */
+  ridge?: string | readonly (readonly [number, string])[];
   /** Registrations of real aircraft of each type. */
   registration: Partial<Record<TypeId, string>>;
   /** The 737s of United have a second, downward blade at the wing tips. */
@@ -251,7 +258,7 @@ const wave = (L: number, k: number, table: readonly Pt[]): Pt[] => table.map(([t
 
 const RED = '#b00c25';
 const american: Livery = {
-  base: '#bcc1c5', shine: 84, engine: '#b6bbbf', tip: '#dfe1e3', ridge: '#c6cacd', registration: { a321: 'N448AN', b738: 'N807NN', b788: 'N802AN' },
+  base: '#bcc1c5', shine: 84, engine: '#b6bbbf', tip: '#dfe1e3', ridge: '#c6cacd', registration: { a321: 'N448AN', b738: 'N807NN', b38m: 'N343RY', b788: 'N802AN' },
   body(a) {
     const wide = a.K > 1.2;
     if (wide) return americanWide(a);
@@ -265,8 +272,9 @@ const american: Livery = {
     a.area(RED, [[s, -0.2], [s + 0.42, 0.68], [s + 1.08, 0.68], [s + 0.66, -0.12]]);
     a.area('#f1f2f3', [[s + 0.5, 0.74], [s + 0.86, 0.86], [s + 1.4, 0.86], [s + 1.08, 0.68]]);
     a.text('American', { s: s + 1.85, y: -0.34 * K, cap: 1.42 * K, color: '#36495a', weight: 600, width: 8.9 * K });
-    const e = a.d.paint.windows!.to;
-    a.flag(e - 2.2, -0.34, 0.62); a.text(reg(a, american), { s: e - 1.45, y: -0.33, cap: 0.34, color: '#36495a', weight: 600 });
+    // on the 737 it stands further forward and lower, clear of the red
+    const small = a.d.id !== 'a321', e = a.d.paint.windows!.to - (small ? 2.75 : 0), y = small ? -0.72 : -0.34;
+    a.flag(e - 2.2, y, 0.62); a.text(reg(a, american), { s: e - 1.45, y: y + 0.01, cap: 0.34, color: '#36495a', weight: 600 });
   },
   fin(f) {
     f.fill('#c9cccf');
@@ -297,7 +305,7 @@ function americanWide(a: BodyArt) {
 
 const UNITED_BLUE = '#0b2f96';
 const united: Livery = {
-  base: '#f5f6f7', shine: 72, engine: '#0a2a8a', tip: '#0b2981', ridge: '#f1f2f4', split: true, registration: { a321: 'N14502', b738: 'N87512', b763: 'N643UA' },
+  base: '#f5f6f7', shine: 72, engine: '#0a2a8a', tip: '#0b2981', ridge: '#f1f2f4', split: true, registration: { a321: 'N14502', b738: 'N87512', b38m: 'N27366', b39m: 'N27539', b763: 'N643UA' },
   body(a) {
     const { K, L } = a, edge = wave(L, K, [[0.045, -1.6], [0.10, -1.16], [0.22, -0.80], [0.36, -0.86], [0.50, -1.18], [0.60, -1.40], [0.74, -1.12], [0.87, -0.40], [0.955, 0.45], [1, 0.95]]);
     a.below('#a2a8ae', edge); a.stripe('#14246e', edge, 0.085 * K);
@@ -348,6 +356,32 @@ const delta: Livery = {
   },
 };
 
+const HEART_BLUE = '#0b2bb4', HEART_RED = '#d5101d', HEART_YELLOW = '#ffb20a', HEART_WHITE = '#eef0f2';
+/** Southwest's paint since 2014. The bands sweep up from the belly into the fin; measured on photographs of N7201S and N8989L. */
+const southwest: Livery = {
+  base: HEART_BLUE, shine: 70, engine: HEART_BLUE, tip: HEART_YELLOW, blade: '#c9cdd2', outline: 'rgba(238,240,242,0.92)', ridge: [[0, HEART_BLUE], [0.44, HEART_WHITE], [0.51, HEART_YELLOW]],
+  registration: { b37m: 'N7203U', b38m: 'N8989L' }, engineText: [['Southwest', HEART_WHITE], ['♥', '#e8412c'], ['com', HEART_WHITE]],
+  tipBands: (c, up) => { const a = up - 0.1 - 0.78 * c, b = up - 0.52 * c; return Math.abs(a) < 0.018 || Math.abs(b) < 0.018 || c < 0.035 ? HEART_WHITE : a > 0 ? HEART_YELLOW : b > 0 ? HEART_RED : HEART_BLUE; },
+  body(a) {
+    const f = a.d.fin[0]![0], { top, bottom, mid } = a.d.body;
+    // each edge as metres from the root of the fin and height; the painter wants the angle from the top
+    const edge = (pts: readonly Pt[], back: number): Pt[] => {
+      const out: Pt[] = pts.map(([q, y]) => { const s = f + q + back, m = mid(s), r = y > m ? (y - m) / (top(s) - m) : (y - m) / (m - bottom(s)); return [Math.acos(Math.max(-1, Math.min(1, r))) / Math.PI, s] as const; });
+      return [[0, out[0]![1] + (out[0]![1] - out[1]![1]) * 0.6], ...out.filter(([t]) => t > 0.01 && t < 0.985), [1, out[out.length - 1]![1]]];
+    };
+    const A: Pt[] = [[0.35, 1.72], [-0.35, 1.05], [-1.05, 0.38], [-2.2, -0.70], [-3.5, -1.50], [-5.2, -1.97]], B: Pt[] = [[2.5, 1.72], [1.95, 0.95], [1.05, 0.05], [-0.3, -0.85], [-1.7, -1.55], [-3.1, -1.97]], C: Pt[] = [[5.45, 1.55], [4.85, 0.95], [3.75, -0.05], [2.95, -0.60], [2.0, -1.15], [1.2, -1.6]];
+    for (const [pts, color] of [[A, HEART_YELLOW], [B, HEART_RED], [C, HEART_BLUE]] as const) { a.aft(HEART_WHITE, edge(pts, -0.1)); a.aft(color, edge(pts, 0.12)); }
+    a.text('Southwest', { s: a.d.paint.doors[0]!.s + 1.55, y: 0.0, cap: 1.3, color: HEART_WHITE, weight: 900, spacing: -0.02, width: a.L > 37 ? 10.0 : 8.9 });
+    a.text(reg(a, southwest), { s: f - 0.42, y: -0.12, cap: 0.25, color: '#0a1f6e', weight: 700 }); a.flag(f + 0.5, 0.62, 0.6);
+  },
+  fin(f) {
+    f.fill(HEART_RED);
+    f.area(HEART_WHITE, [[-0.1, -0.1], [0.25, -0.1], [0.29, 0.25], [0.47, 0.51], [0.80, 1.02], [-0.1, 1.1]]);
+    f.area(HEART_YELLOW, [[-0.1, -0.1], [0.17, -0.1], [0.22, 0.25], [0.385, 0.51], [0.60, 1.02], [-0.1, 1.1]]);
+    f.area(HEART_WHITE, [[0.80, -0.1], [1.1, 0.36], [1.1, -0.1]]); f.area(HEART_BLUE, [[0.875, -0.1], [1.1, 0.26], [1.1, -0.1]]);
+  },
+};
+
 const PURPLE = '#2f1258', ORANGE = '#f04a00', FEDEX_FONT = '"Arial Black", Arial, sans-serif';
 const fedex: Livery = {
   base: '#f3f3f4', shine: 72, engine: '#e6e7e9', tip: '#c4c8cc', registration: { b763f: 'N110FE' },
@@ -391,4 +425,4 @@ const ups: Livery = {
   },
 };
 
-export const LIVERIES: Record<LiveryId, Livery> = { american, united, delta, fedex, ups };
+export const LIVERIES: Record<LiveryId, Livery> = { american, united, delta, fedex, ups, southwest };

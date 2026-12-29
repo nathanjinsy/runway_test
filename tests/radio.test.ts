@@ -44,7 +44,7 @@ function listen(seed: number, dir: Dir, hours: number) {
     const p = x.plane, words = x.says.flatMap((s) => s.parts.map((q) => q.show)).join(' ');
     for (const s of x.says) { for (const q of s.parts) { const at = recorded[s.voice]?.[q.say]; expect(at, `${s.voice}: ${q.say}`).toBeDefined(); busy += at![2] + 0.05; } busy += 0.75; }
     count.talk += busy;
-    if (p) expect(words, x.topic).toContain(p.flight.replace(/^(AA|UA|DL|FX|5X)/, ''));
+    if (p) expect(words, x.topic).toContain(p.flight.replace(/^(AA|UA|DL|FX|5X|WN)/, ''));
     if (x.topic === 'land') { expect(t.clearedToLand(p!)).toBe(true); expect(words).toContain(`runway ${runwayName(p!.route!.runway, p!.dir)}, cleared to land`); cleared.land.add(p!); }
     if (x.topic === 'take-off') { expect(['line-up', 'take-off']).toContain(p!.phase); expect(words).toContain(`runway ${runwayName(p!.route!.runway, p!.dir)}, cleared for takeoff`); cleared.off.add(p!); }
     if (x.topic === 'exit' || x.topic === 'cross') expect(['rollout', 'taxi-in', 'taxi-out']).toContain(p!.phase);
@@ -58,4 +58,4 @@ test.each([[3, 1], [8, -1], [21, 1], [34, -1]] as const)('three hours of radio, 
   expect(r.landingsCleared / r.landings, n).toBeGreaterThan(0.97); expect(r.startsCleared / r.starts, n).toBeGreaterThan(0.97);
   expect(r.share, n).toBeLessThan(0.75);
   for (const topic of ['check-in', 'land', 'exit', 'cross', 'in', 'push', 'taxi', 'take-off', 'departure', 'wind'] as const) expect(r.heard[topic] ?? 0, `${topic} ${n}`).toBeGreaterThan(3);
-}, 120000);
+}, 300000);

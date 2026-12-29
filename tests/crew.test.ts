@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { BODY, Crew, TRAILERS, type Unit } from '../src/sim/crew';
 import { BUILDINGS, STANDS } from '../src/sim/layout';
 import { SPECS, type Spec } from '../src/sim/specs';
+import { TYPES } from '../src/aircraft/types';
 
 const K = 1.25;
 interface Box { name: string; x: number; z: number; h: number; long: number; half: number }
@@ -23,7 +24,7 @@ function gap(a: Box, b: Box): number {
 }
 /** Parts of a parked aircraft that reach down to the height of a vehicle: body, engines and wheels. */
 function aircraft(p: Spec, x: number, stopZ: number): Box[] {
-  const tip = stopZ - p.overhang, n = -Math.PI / 2, w = p.service.half * K, engine = p.small ? [18.3, 5.75, 2.4, 1.35] : p.wide ? [20.6, 9.73, 3.6, 1.95] : [22.3, 7.92, 3.0, 1.55];
+  const tip = stopZ - p.overhang, n = -Math.PI / 2, w = p.service.half * K, e = TYPES[p.id].engine, engine = [e.s + 2.1 * e.size, e.z, 2.35 * e.size, 1.27 * e.size];
   const at = (name: string, dx: number, s: number, long: number, half: number): Box => ({ name, x: x + dx, z: tip + s * K, h: n, long: long * K, half: half * K });
   return [at('body', 0, p.length / K / 2 - 1, p.length / K / 2 - 9, w / K), ...[-1, 1].flatMap((s) => [at('engine', s * engine[1]! * K, engine[0]!, engine[2]!, engine[3]!), at('main wheels', s * (p.small ? 3.6 : 4.8) * K, (p.overhang + p.wheelbase) / K, 1.4, 0.9)])];
 }

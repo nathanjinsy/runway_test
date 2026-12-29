@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDINGS, CAR_PARKS, HANGAR_STANDS, ROADS, STANDS, type Rect } from '../sim/layout';
+import { BUILDINGS, CAR_PARKS, FIRE_BAYS, HANGAR_STANDS, ROADS, STANDS, type Rect } from '../sim/layout';
 import { roundedPath } from '../sim/path';
 import { shared } from './atmosphere';
 import { Shape, bar, box } from './parts';
@@ -64,6 +64,13 @@ function sources(): Source[] {
     const b = BUILDINGS.find((q) => q.id === (s.id === 'H1' ? 'hangar1' : 'hangar2'))!, a = Math.PI / 2 + b.angle, ax = Math.cos(a), az = Math.sin(a);
     for (const q of [-0.26, 0, 0.26]) for (const deep of [0.05, 0.3]) out.push({ x: b.x + ax * b.d * (0.5 - deep) - az * b.w * q, y: 13, z: b.z + az * b.d * (0.5 - deep) + ax * b.w * q, aim: [ax * 0.92, -0.39, az * 0.92], power: 210, reach: 130 });
   }
+  // over the doors of the fire station
+  const f = BUILDINGS.find((b) => b.id === 'fire')!;
+  for (const x of [...FIRE_BAYS, -749]) out.push({ x, y: 7.6, z: f.z + f.d / 2 + 0.9, aim: [0, -0.62, 0.78], power: 130, reach: 75 });
+  // the ground crew station: over the doors, and under the roof where the vans stop
+  const w = BUILDINGS.find((b) => b.id === 'crew')!, edge = w.z + w.d / 2;
+  for (const x of [-231, -217, -203, -189]) out.push({ x, y: 7.8, z: edge + 0.9, aim: [0, -0.62, 0.78], power: 130, reach: 75 });
+  for (let x = -174; x < -120; x += 9.3) out.push({ x, y: 4.3, z: edge + 3, power: 34, reach: 40 });
   for (const { x, z, a } of STREET_LAMPS) out.push({ x: x + Math.cos(a) * 2, y: STREET_HEIGHT + 0.2, z: z + Math.sin(a) * 2, power: 105, reach: 60, road: true });
   // top deck of the two car parks, and in front of the check-in hall
   for (const px of [95, 330]) for (let x = 12; x < 160; x += 48) for (const e of [-16, 16]) out.push({ x: px + x, y: 19.4, z: -978 + e, power: 120, reach: 60, road: true });

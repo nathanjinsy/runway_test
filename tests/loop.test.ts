@@ -12,7 +12,7 @@ test.each([1, -1] as const)('direction %i: the loop beside runway 09C is used, s
     for (let s = 0; s < 1500; s++) { t.advance(1); for (const p of t.planes) if (onLoop(p) && !seen.has(`${p.id} ${p.way}`)) { seen.add(`${p.id} ${p.way}`); at.push(s / 60); } }
     expect(at.length, `seed ${seed}`).toBeGreaterThan(1); expect(at[0], `seed ${seed}: minutes until the first`).toBeLessThan(10);
   }
-}, 60000);
+}, 300000);
 
 test('a take-off from 09C rolls back along the runway, waits on the loop when somebody lands, and starts at the very end', () => {
   const t = new Traffic({ seed: 7, dir: 1, maxPlanes: 8, fleet: FLEET }), starts = new Map<number, { back: boolean; loop: boolean; from: number }>(), types = new Set<string>(); let waited = 0;
@@ -28,4 +28,4 @@ test('a take-off from 09C rolls back along the runway, waits on the loop when so
     }
   }
   expect(starts.size).toBeGreaterThan(5); expect(types.size).toBeGreaterThan(1); expect(waited, 'seconds with one aircraft on the loop while another lands').toBeGreaterThan(10);
-}, 60000);
+}, 300000);

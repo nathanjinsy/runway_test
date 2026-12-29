@@ -4,7 +4,7 @@ import { clamp, coarse, glide, smooth, type Noises } from './noise';
 
 /** The fan of each engine: turns per second at full power, and number of blades. Together they give the pitch of the whine. */
 const FANS: Record<Spec['id'], { turns: number; blades: number; size: number }> = {
-  a321: { turns: 65, blades: 18, size: 1 }, b738: { turns: 86, blades: 24, size: 1 }, b763: { turns: 55, blades: 38, size: 1.3 }, b763f: { turns: 55, blades: 38, size: 1.3 }, b788: { turns: 43, blades: 18, size: 1.15 },
+  a321: { turns: 65, blades: 18, size: 1 }, b738: { turns: 86, blades: 24, size: 1 }, b37m: { turns: 76, blades: 18, size: 1 }, b38m: { turns: 76, blades: 18, size: 1 }, b39m: { turns: 76, blades: 18, size: 1 }, b763: { turns: 55, blades: 38, size: 1.3 }, b763f: { turns: 55, blades: 38, size: 1.3 }, b788: { turns: 43, blades: 18, size: 1.15 },
 };
 /** Sound needs time to arrive. Far away that would only confuse, so the delay grows no further than this many metres. */
 const LATEST = 380, SPEED_OF_SOUND = 343;
@@ -58,13 +58,14 @@ export class Jet {
     else if (at - this.silentSince > 1.2) { this.linked = false; this.side.disconnect(); this.echo.disconnect(); return; }
     const fresh = jump && this.silentSince === at && heard, p = this.plane, f = FANS[p.spec.id], e = p.engine, n1 = e < 0.2 ? e * 1.1 : 0.22 + (e - 0.2) * 0.9125, n2 = e < 0.2 ? Math.sqrt(e / 0.2) * 0.6 : 0.6 + 0.4 * ((e - 0.2) / 0.8) ** 0.7;
     const front = 0.3 + 0.7 * smooth(-0.5, 0.75, w.facing), back = 0.42 + 0.58 * smooth(0.55, -0.55, w.facing), air = clamp(p.v / 75, 0, 1.4), up = p.airborne ? 1 : 0;
-    glide(this.roar.gain, 2.4 * n1 ** 3 * back * f.size * (1 + 0.55 * p.reverse), at, 0.08); glide(this.roarLow.frequency, 130 + 1050 * n1 ** 2.4 + 600 * p.reverse, at, 0.08);
-    glide(this.hiss.gain, 0.62 * n1 ** 1.3 * (0.5 + 0.5 * front) + up * 0.13 * air ** 4 * (0.55 + 0.45 * Math.max(p.gear, p.flaps)), at, 0.08); glide(this.hissBand.frequency, 700 + 1500 * n1, at, 0.08);
+    const both = p.failed ? 0.6 : 1; // only one engine runs
+    glide(this.roar.gain, both * 2.4 * n1 ** 3 * back * f.size * (1 + 0.55 * p.reverse), at, 0.08); glide(this.roarLow.frequency, 130 + 1050 * n1 ** 2.4 + 600 * p.reverse, at, 0.08);
+    glide(this.hiss.gain, both * 0.62 * n1 ** 1.3 * (0.5 + 0.5 * front) + up * 0.13 * air ** 4 * (0.55 + 0.45 * Math.max(p.gear, p.flaps)), at, 0.08); glide(this.hissBand.frequency, 700 + 1500 * n1, at, 0.08);
     const hunt = 1 + 0.004 * Math.sin(at * 0.9 + p.id) + 0.003 * Math.sin(at * 2.3 + p.id * 2), whine = f.turns * f.blades * n1 * hunt; // an engine never keeps quite the same speed
     this.breath.forEach((b, i) => glide(b.frequency, i < 2 ? whine * (i + 1) : 5400 * n2, at, 0.06)); this.fans.forEach((o, i) => glide(o.frequency, whine * (1 + i * 0.0068), at, 0.06));
     glide(this.fan.gain, own ? 0.006 * smooth(0.05, 0.3, n1) : 0.02 * smooth(0.04, 0.24, n1) * front * (1 - 0.35 * smooth(0.6, 1, n1)), at, 0.08);
     glide(this.coreTone.frequency, 5400 * n2, at, 0.06); glide(this.core.gain, own ? 0 : 0.006 * smooth(0.2, 0.6, n2) * (0.45 + 0.55 * front) * (1 - 0.6 * smooth(0.65, 1, n2)), at, 0.08);
-    glide(this.buzzTone.frequency, f.turns * n1, at, 0.06); glide(this.buzz.gain, 0.36 * smooth(0.8, 0.96, n1) * front, at, 0.1);
+    glide(this.buzzTone.frequency, f.turns * n1, at, 0.06); glide(this.buzz.gain, both * 0.36 * smooth(0.8, 0.96, n1) * front, at, 0.1);
     glide(this.tyres.gain, up ? 0 : 0.5 * clamp(p.v / 70, 0, 1) ** 1.4, at, 0.05);
     const tail = (p.phase === 'parked' || p.phase === 'pushback' || p.phase === 'start-up' || p.phase === 'tow-in') && p.stand?.kind !== 'hangar' ? 0.11 * (1 - smooth(0.1, 0.2, e)) : 0; glide(this.small.gain, tail, at, 0.8);
     [e > 0.002 || p.v > 0.3, tail > 0].forEach((needed, i) => { const r = this.run[i]!; if (needed) { r.since = at; if (!r.on) { r.on = true; r.node.connect(this.input); } } else if (r.on && at - r.since > 5) { r.on = false; r.node.disconnect(); } });

@@ -149,7 +149,7 @@ export function drawCrews(fleet: Fleet, crews: readonly Crew[], blend: number, t
   crews.forEach((c, n) => {
     if (c.bridge) drawBridge(fleet, c, blend);
     const cargo = c.stand.kind === 'cargo', brand = cargo ? brands.get(c.stand.id) ?? (n % 2 ? 'ups' : 'fedex') : undefined;
-    c.units.forEach((u, i) => drawUnit(fleet, u, n * 2 + i, blend, time, c.state === 'work', brand));
+    c.units.forEach((u, i) => (c.staffed || u.kind !== 'person' || u.s > 0) && drawUnit(fleet, u, n * 2 + i, blend, time, c.state === 'work', brand));
   });
 }
 export const CREW_STANDS = STANDS.length;

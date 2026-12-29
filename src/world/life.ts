@@ -6,7 +6,7 @@ import type { MovingLights } from './night';
 import type { Fleet } from './parts';
 import type { View } from './view';
 
-/** Traffic that has nothing to do with aircraft: cars on the roads, vans on the service road, and parked cars. */
+/** Traffic that has nothing to do with aircraft: cars on the roads, and parked cars. */
 const PAINTS = ['#f2f2f0', '#f0f0ee', '#dfe1e2', '#a9adb0', '#7d8185', '#3a3d41', '#17181a', '#1b1d22', '#8e1b1e', '#26436b', '#5b6b52', '#b9ae98'].map((c) => new THREE.Color(c));
 const LORRY = ['#b3372c', '#1f4e8c', '#e8e8e6', '#2c5f46', '#26282c'].map((c) => new THREE.Color(c));
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -29,7 +29,6 @@ export class Life {
     // round the terminal, one way, two lanes
     const L = ROADS[1]!.corners, ring = (o: number): Corner[] => [[290, L[1]![1] + o], [L[1]![0] + o, L[1]![1] + o, 26 - o], [L[2]![0] + o, L[2]![1] - o, 26 - o], [L[3]![0] - o, L[3]![1] - o, 26 - o], [L[4]![0] - o, L[4]![1] + o, 26 - o], [290.5, L[5]![1] + o]];
     loop(ring(-2.8), 13, 20, 0.02); loop(ring(2.8), 10, 9, 0, ['bus', 'car', 'van', 'suv', 'bus', 'car', 'car', 'suv', 'van']);
-    loop([[-690, -701.9], [690, -701.9, 3.3], [690, -708.6, 3.3], [-690, -708.6, 3.3], [-690, -702]], 7, 9, 0, ['van', 'tractor', 'van', 'suv', 'van', 'tractor', 'van', 'van', 'suv']);
   }
   /**
    * Lists the cars in view that are near enough to be seen, and their lamps, which are seen from much further away.

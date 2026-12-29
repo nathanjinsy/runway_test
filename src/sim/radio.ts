@@ -12,7 +12,7 @@ import type { Traffic } from './traffic';
 
 /** One transmission: somebody presses the button, speaks, and lets go. */
 export interface Say { voice: Voice; /** Tower, Ground, or the name of the flight. */ from: string; parts: Part[] }
-export type Topic = 'check-in' | 'land' | 'go-around' | 'exit' | 'cross' | 'in' | 'gate' | 'push' | 'taxi' | 'hold' | 'take-off' | 'departure' | 'wind';
+export type Topic = 'check-in' | 'land' | 'go-around' | 'circuit' | 'mayday' | 'souls' | 'stopped' | 'no-fire' | 'exit' | 'cross' | 'in' | 'gate' | 'push' | 'taxi' | 'hold' | 'take-off' | 'departure' | 'wind';
 export interface Exchange { topic: Topic; plane: Plane | null; says: Say[] }
 interface Waiting { topic: Topic; plane: Plane | null; weight: number; /** Seconds of the simulation. */ until: number; make: () => Say[] | null }
 interface Seen { phase: Phase; next: number; landing: boolean; crossed: boolean; done: Set<Topic> }
@@ -58,6 +58,8 @@ export class Radio {
         continue;
       }
       if (landing && !old.landing) this.land(p);
+      if (p.failed && p.returning && !old.done.has('mayday') && sim.scenario?.star === p && sim.scenario.called) { old.done.add('mayday'); this.mayday(p); }
+      if (p.failed && p.phase === 'circuit' && p.phaseTime > 40 && !old.done.has('souls')) { old.done.add('souls'); this.souls(p); }
       if (p.phase !== old.phase) this.changed(p, old);
       if (p.phase === 'rollout' && p.phaseTime > 4 && !old.done.has('exit')) { old.done.add('exit'); this.exit(p); }
       if (p.nextStop > old.next && p.route) this.crossings(p, old, old.next, p.nextStop);
@@ -71,12 +73,18 @@ export class Radio {
     this.first = false;
   }
 
+  /** Time has jumped: nobody talks about what happened meanwhile. */
+  skip() { this.waiting = []; for (const p of this.sim.planes) { const s = this.seen.get(p); if (s) { s.phase = p.phase; s.next = p.nextStop; s.landing = this.sim.clearedToLand(p); s.done.add('exit').add('hold').add('departure'); if (p.failed && this.sim.scenario?.called) s.done.add('mayday'); if (p.failed && p.phase !== 'climb') s.done.add('souls'); } } }
+
   /** The next conversation, or null for silence. `focus` is the aircraft in the picture, `quiet` how many seconds nobody has spoken, `least` leaves out what matters less. */
   next(focus: Plane | null, quiet: number, least = 0): Exchange | null {
     const now = this.sim.time;
     this.waiting = this.waiting.filter((w) => w.until > now);
     // a landing is about to need its clearance: the frequency stays free for it
     const soon = this.sim.planes.some((p) => p.phase === 'approach' && p.eta < 38 && !this.sim.clearedToLand(p));
+    // and shortly before a landing is called off, or birds are near, nobody begins a long conversation
+    const c = this.sim.scenario, hush = c?.step === 'near' && !!c.star && (c.kind === 'go-around' ? c.star.phase === 'approach' && c.star.eta < 24 : c.star.phase === 'take-off' || c.star.phase === 'climb');
+    if (hush || (c?.step === 'event' && c.kind === 'bird-strike' && !c.called)) least = Math.max(least, 18);
     const value = (w: Waiting) => w.weight + (w.plane && w.plane === focus ? 4 : 0);
     for (const w of [...this.waiting].sort((a, b) => value(b) - value(a) || a.until - b.until)) {
       if (w.weight < least || quiet < (w.weight >= 15 ? 0 : value(w) >= SMALL_TALK ? 2 : 5) || (soon && w.weight < 11)) continue;
@@ -101,9 +109,17 @@ export class Radio {
     this.ask('land', p, 20, 18, () => {
       if (!this.sim.clearedToLand(p) || p.y < 12) return null;
       const r = this.runway(p), hurry = p.eta < 14; // no time for the wind any more
-      return [this.control('tower', p, hurry ? null : ATC.wind(windAt(p.dir, this.sim.time)), ATC.runway(r, p.dir), ATC.land), this.pilot(p, PILOT.land(r, p.dir), 'end')];
+      return [this.control('tower', p, hurry ? null : ATC.wind(windAt(p.dir, this.sim.time)), ATC.runway(r, p.dir), ATC.land, p.failed && this.sim.rescue.state === 'standby' ? ATC.standing : null), this.pilot(p, PILOT.land(r, p.dir), 'end')];
     });
   }
+
+  // ---- an emergency
+  /** First they fly the aircraft, then they call. Everything else has to wait. */
+  private mayday(p: Plane) {
+    this.forget(p);
+    this.ask('mayday', p, 60, 45, () => (p.failed && p.returning && p.phase !== 'approach' ? [this.pilot(p, PILOT.mayday, 'me', PILOT.birds(p.failed), PILOT.comingBack), this.control('tower', p, ATC.onTheWay, ATC.traffic(p.way as 'E1' | 'W1')), this.pilot(p, PILOT.traffic(p.way as 'E1' | 'W1'), 'end')] : null));
+  }
+  private souls(p: Plane) { this.ask('souls', p, 16, 60, () => (p.phase === 'circuit' ? [this.control('tower', p, ATC.souls), this.pilot(p, PILOT.souls(p.spec.small), PILOT.fuel, 'end')] : null)); }
   private exit(p: Plane) {
     const way = p.way as ArrivalWay;
     this.ask('exit', p, 9, 16, () => {
@@ -182,12 +198,22 @@ export class Radio {
         const r = this.runway(p), hurry = p.v < 0.1 && p.phaseTime > 6;
         return [this.control('tower', p, hurry ? null : ATC.wind(windAt(p.dir, this.sim.time)), ATC.runway(r, p.dir), ATC.takeOff), this.pilot(p, PILOT.takeOff(r, p.dir), 'end')];
       });
+    } else if (p.phase === 'stopped' && p.failed) {
+      const side = p.failed; this.forget(p, 'land');
+      this.ask('stopped', p, 16, 25, () => (p.phase === 'stopped' ? [this.pilot(p, PILOT.tower, 'me', PILOT.look(side)), this.control('tower', p, ATC.withYou)] : null));
+    } else if (p.phase === 'taxi-in' && old.phase === 'stopped') {
+      this.forget(p, 'stopped'); old.crossed = true;
+      this.ask('no-fire', p, 16, 40, () => (p.phase === 'taxi-in' ? [this.control('tower', p, ATC.noFire, ATC.exit(p.way as ArrivalWay), ATC.ground), this.pilot(p, PILOT.thanks, PILOT.exit(p.way as ArrivalWay), PILOT.ground, 'end')] : null));
+    } else if (p.phase === 'circuit' && !p.failed) {
+      const way = p.way as 'E3' | 'W3';
+      this.ask('circuit', p, 13, 60, () => (p.phase === 'circuit' ? [this.control('tower', p, ATC.traffic(way)), this.pilot(p, PILOT.traffic(way), 'end')] : null));
     } else if (p.phase === 'go-around') {
       this.forget(p);
       const own = p.reason.startsWith('too'), busy = p.reason.startsWith('the runway');
-      this.ask('go-around', p, 25, 20, () => (p.phase !== 'go-around' ? null : own
-        ? [this.pilot(p, PILOT.tower, 'me', PILOT.goingAround), this.control('tower', p, ATC.roger, ATC.climb), this.pilot(p, PILOT.climb, 'end')]
-        : [this.control('tower', p, ATC.goAround, ATC.climb, busy ? ATC.busy : null), this.pilot(p, PILOT.around, PILOT.climb, 'end')]));
+      const up = p.returning ? ATC.climbLow : ATC.climb, back = p.returning ? PILOT.climbLow : PILOT.climb; // whoever leaves climbs higher
+      this.ask('go-around', p, 25, 20, () => (p.phase !== 'go-around' && p.phase !== 'circuit' ? null : own
+        ? [this.pilot(p, PILOT.tower, 'me', PILOT.goingAround), this.control('tower', p, ATC.roger, up), this.pilot(p, back, 'end')]
+        : [this.control('tower', p, ATC.goAround, up, busy ? ATC.busy : null), this.pilot(p, PILOT.around, back, 'end')]));
     } else if (p.phase === 'taxi-in' && old.phase === 'circling' && s) {
       this.ask('gate', p, 5, 20, () => (p.phase === 'taxi-in' ? [this.control('ground', p, ATC.open(s)), this.pilot(p, PILOT.toGate, 'end')] : null));
     }

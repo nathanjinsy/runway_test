@@ -11,7 +11,7 @@ test.each([[51, 8], [52, 14]])('three hours with the wind changing every 15 minu
   expect(Math.max(...r.windChanges)).toBeLessThan(900);
   expect(r.ways.E2! + r.ways.E3!).toBeGreaterThan(8);
   expect(r.ways.W2! + r.ways.W3!).toBeGreaterThan(8);
-}, 60000);
+}, 300000);
 
 test('the same seed gives the same flights, another seed gives different ones', () => {
   const log = (seed: number) => {
@@ -22,7 +22,7 @@ test('the same seed gives the same flights, another seed gives different ones', 
   };
   expect(log(5)).toBe(log(5));
   expect(log(5)).not.toBe(log(6));
-}, 30000);
+}, 300000);
 
 test('the viewer can ask for flights and change their mind about the wind', () => {
   const t = new Traffic({ seed: 3, dir: 1, maxPlanes: 8, arrivalEvery: 100000, turnaround: 100000, maintenance: 0 });

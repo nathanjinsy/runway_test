@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Foil, block, lathe, merge, mirrorZ, range, rod, surface, type Section, type V3 } from './shape';
 import { paintFlat, type FlatMaps, type Livery } from './livery';
-import { TYPES, bodyPointOf, bulgeOf, smooth, type AirlinerDef, type TypeId } from './types';
+import { TYPES, bodyPointOf, bulgeOf, smooth, type AirlinerDef, type Opening, type TypeId } from './types';
 
 /**
  * The shapes of the aircraft and the painting of wings and tails: pure calculation, which helpers do beside the page (build.worker.ts).
@@ -11,7 +11,7 @@ const rad = THREE.MathUtils.degToRad;
 
 /** Full detail, seen from some hundred metres, and a small shape in the distance. */
 export type Detail = 0 | 1 | 2;
-export const COMMON = ['chrome', 'hot', 'cowl', 'liner', 'fairing', 'dark', 'blade', 'rubber', 'gearPaint', 'hub', 'glass'] as const, COAT = ['skin', 'fin', 'nacelle', 'tip', 'ridge'] as const, GREY = ['wing', 'tail'] as const;
+export const COMMON = ['chrome', 'hot', 'cowl', 'liner', 'fairing', 'dark', 'blade', 'rubber', 'gearPaint', 'hub', 'glass'] as const, COAT = ['skin', 'fin', 'nacelle', 'tip', 'blade2', 'ridge'] as const, GREY = ['wing', 'tail'] as const;
 export type MaterialName = (typeof COMMON)[number] | (typeof COAT)[number] | (typeof GREY)[number];
 const NAMED = Object.fromEntries([...COMMON, ...COAT, ...GREY].map((n) => { const m = new THREE.Material(); m.name = n; m.transparent = n === 'glass'; return [n, m]; })) as Record<MaterialName, THREE.Material>;
 
@@ -70,7 +70,7 @@ export function unpack(p: PackedShapes, material: (name: MaterialName) => THREE.
 // ---------------------------------------------------------------- wings, from measurements
 
 const foils = new Map<TypeId, { wing: Foil; tailplane: Foil; fin: Foil }>();
-function foilsOf(d: AirlinerDef) {
+export function foilsOf(d: AirlinerDef) {
   const known = foils.get(d.id);
   if (known) return known;
   const w = d.wing, [wx, ww, wh] = d.maps.wing, [tx, tw, th] = d.maps.tail;
@@ -83,7 +83,7 @@ function foilsOf(d: AirlinerDef) {
   const last = sections[sections.length - 1]!;
   let [x, y, z] = last.le;
   for (let i = 1; i <= w.tip.steps; i++) {
-    const k = i / w.tip.steps, cant = last.cant! + (rad(w.tip.cant) - last.cant!) * smooth(0, 0.55, k), l = w.tip.step;
+    const k = i / w.tip.steps, cant = last.cant! + (rad(w.tip.cant) - last.cant!) * smooth(0, w.tip.bend ?? 0.55, k), l = w.tip.step;
     y += Math.sin(cant) * l; z += Math.cos(cant) * l; x -= l * (w.tip.sweep[0] + w.tip.sweep[1] * k) * 1.28;
     sections.push({ le: [x, y, z], chord: last.chord * (1 - w.tip.taper * k ** 1.15), thick: last.thick - 0.008 - 0.02 * k, twist: last.twist! * (1 - k), cant });
   }
@@ -167,14 +167,82 @@ export function paintFin(d: AirlinerDef, livery: Livery): FlatMaps {
   });
 }
 
+// ---------------------------------------------------------------- the end of the tail
+
+/** Stations from `from` to the end, evenly spaced along the skin, because the 737 closes in a steep curve there. */
+function roundEnd(d: AirlinerDef, from: number, count: number): number[] {
+  const { top, bottom, length } = d.body, fine = range(from, length, 400), way = [0];
+  for (let i = 1; i < fine.length; i++) { const a = fine[i - 1]!, b = fine[i]!; way.push(way[i - 1]! + Math.hypot(b - a, Math.max(Math.abs(top(b) - top(a)), Math.abs(bottom(b) - bottom(a))))); }
+  let i = 0;
+  return range(0, way[400]!, count).map((w, k) => { if (k === count) return length; while (way[i + 1]! < w) i++; return fine[i]! + (fine[i + 1]! - fine[i]!) * (w - way[i]!) / (way[i + 1]! - way[i]!); });
+}
+/** Leaves out all triangles that reach into an opening. */
+function without(g: THREE.BufferGeometry, inside: (x: number, y: number, z: number) => boolean): THREE.BufferGeometry {
+  const p = g.attributes.position as THREE.BufferAttribute, open = Array.from({ length: p.count }, (_, i) => inside(p.getX(i), p.getY(i), p.getZ(i))), old = g.index!, keep: number[] = [];
+  for (let i = 0; i < old.count; i += 3) { const t = [old.getX(i), old.getX(i + 1), old.getX(i + 2)]; if (!t.some((q) => open[q])) keep.push(...t); }
+  g.setIndex(keep); return g;
+}
+/** Exhaust of the small engine in the tail. On the 737 it is an opening in the skin, flush with it; the others end in an open pipe. */
+function tailEnd(d: AirlinerDef, full: boolean): { metal: THREE.BufferGeometry; dark: THREE.BufferGeometry; lamp?: THREE.BufferGeometry; cut?: (x: number, y: number, z: number) => boolean } {
+  const { top, bottom, mid, half, length: LEN } = d.body, seg = full ? 40 : 16, turn = range(-Math.PI, Math.PI, seg), flat = (u: number, v: number): [number, number] => [u, v];
+  if (d.tail.pipe) {
+    const { r, out } = d.tail.pipe, x = d.main - LEN, y = d.yc + (top(LEN) + bottom(LEN)) / 2, up = (top(LEN) - bottom(LEN)) / 2, wide = half(LEN);
+    // from the edge of the skin over a rounded lip into the pipe
+    const lip = [[0, 1], [out * 0.5, 0.75], [out, 0.55], [out + 0.012, 0.28], [out, 0]] as const, at = (i: number) => lip[Math.round(i)]!;
+    const metal = surface(range(0, 4, 4), turn, (u, v) => { const i = Math.min(3, Math.floor(u)), a = at(i), b = at(i + 1), q = u - i, back = a[0] + (b[0] - a[0]) * q, k = a[1] + (b[1] - a[1]) * q; return [x - back, y + Math.cos(v) * (r + (up - r) * k), Math.sin(v) * (r + (wide - r) * k)]; }, flat);
+    const wall = surface([0, 1], turn, (u, v) => [x - out + u * 0.7, y + Math.cos(v) * r * (1 - 0.08 * u), Math.sin(v) * r * (1 - 0.08 * u)], flat, true), back = new THREE.CircleGeometry(r, seg).rotateY(-Math.PI / 2).translate(x - out + 0.68, y, 0);
+    return { metal, dark: merge([wall, back]) };
+  }
+  const f = d.tail.face!;
+  /** Whether a point lies inside the body. */
+  const within = (x: number, y: number, z: number) => { const s = d.main - x; if (s > LEN) return false; const m = mid(s), h = y - d.yc - m, ry = h > 0 ? top(s) - m : m - bottom(s); return (h / ry) ** 2 + (z / half(s)) ** 2 < 1; };
+  /** An opening as a flat outline that is laid onto the curved skin. */
+  const lay = (o: Opening) => {
+    let a = LEN - 1.5, b = LEN; for (let i = 0; i < 40; i++) { const c = (a + b) / 2; if (bottom(c) < o.y) a = c; else b = c; }
+    const dy = bottom(a + 0.03) - bottom(a - 0.03), l = Math.hypot(0.06, dy), T: V3 = [-0.06 / l, dy / l, 0], N: V3 = [-dy / l, -0.06 / l, 0], c: V3 = [d.main - a, d.yc + o.y, 0];
+    /** `grow` widens the outline by so many metres; `off` lifts it off the skin, and negative values go in. */
+    const point = (k: number, v: number, grow: number, off: number): V3 => {
+      const along = Math.cos(v) * (o.l / 2 + grow) * k, side = Math.sin(v) * (o.w / 2 * (1 - o.taper * Math.cos(v)) + grow) * k, px = c[0] + T[0] * along, py = c[1] + T[1] * along;
+      let out = 0.35, into = -0.6; for (let i = 0; i < 34; i++) { const q = (out + into) / 2; if (within(px + N[0] * q, py + N[1] * q, side)) into = q; else out = q; }
+      return [px + N[0] * (into + off), py + N[1] * (into + off), side];
+    };
+    const covers = (x: number, y: number, z: number) => { const u = ((x - c[0]) * T[0] + (y - c[1]) * T[1]) / (o.l / 2), w = z / (o.w / 2 * (1 - o.taper * Math.max(-1, Math.min(1, u)))); return (x - c[0]) * N[0] + (y - c[1]) * N[1] > -0.25 && u * u + w * w < 1; };
+    return { point, covers };
+  };
+  const exhaust = lay(f.exhaust), plate = lay(f.plate), inlet = lay(f.inlet), LIFT = 0.004;
+  /** A band on the skin between two outlines. */
+  const band = (inner: (v: number) => V3, outer: (v: number) => V3, steps: number, onto?: (u: number, v: number) => V3) => surface(range(0, 1, steps), turn, onto ?? ((u, v) => { const p = inner(v), q = outer(v); return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u]; }), flat, true);
+  const steel = [
+    // the plate follows the skin from the edge of the exhaust to its own edge; both outlines are measured in the frame of the plate
+    band((v) => exhaust.point(1, v, 0, LIFT), (v) => plate.point(1, v, 0, LIFT), 6, (u, v) => { const p = exhaust.point(1, v, 0, LIFT), q = plate.point(1, v, 0, LIFT), m: V3 = [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u]; return onSkin(m); }),
+    band((v) => inlet.point(1, v, 0, LIFT), (v) => inlet.point(1, v, f.inlet.rim, LIFT), 2),
+  ];
+  /** Moves a point between two outlines onto the skin, along the ring of the body it belongs to. */
+  function onSkin(p: V3): V3 {
+    const s = Math.min(LEN, d.main - p[0]), m = mid(s), h = p[1] - d.yc - m, ry = h > 0 ? top(s) - m : m - bottom(s), r = Math.hypot(h / ry, p[2] / half(s)) || 1, off = 1 + LIFT / Math.max(0.05, Math.hypot(h, p[2]));
+    return [p[0], d.yc + m + (h / r) * off, (p[2] / r) * off];
+  }
+  // the inside: straight in, a little narrower, and black at the end
+  const hole = (o: ReturnType<typeof lay>, deep: number) => {
+    const inner = (v: number): V3 => { const p = o.point(0.9, v, 0, 0); return [p[0] + deep, p[1] + deep * 0.12, p[2]]; };
+    return full ? merge([surface([0, 1], turn, (u, v) => { const p = o.point(1, v, 0, LIFT), q = inner(v); return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u]; }, flat, true),
+      surface([0.02, 1], turn, (u, v) => { const q = inner(v), m = inner(0), w = inner(Math.PI), c: V3 = [(m[0] + w[0]) / 2, (m[1] + w[1]) / 2, 0]; return [c[0] + (q[0] - c[0]) * u, c[1] + (q[1] - c[1]) * u, q[2] * u]; }, flat, true)])
+      : surface([0.02, 0.5, 1], turn, (u, v) => o.point(u, v, 0, LIFT * 3), flat, true);
+  };
+  const lamp = lathe([[0.05, 0.075], [-0.02, 0.07], [-0.06, 0.045], [-0.075, 0.001]], full ? 20 : 8, { smooth: 8 }).translate(d.main - LEN, d.yc + mid(LEN), 0);
+  return { metal: merge(steel), dark: merge([hole(exhaust, 0.45), hole(inlet, 0.25)]), lamp, ...(full ? { cut: (x: number, y: number, z: number) => exhaust.covers(x, y, z) || inlet.covers(x, y, z) } : {}) };
+}
+
 // ---------------------------------------------------------------- shapes
 
+/** Length of an engine cover, in radii of its fan. */
+export const COWL = 3.7;
 /** Named groups that move; everything else is joined to the group it sits in. */
 const MOVING = /^(wing|flap|slat|spoiler|aileron|elevator|rudder|fan|reverser|gear|steer|strut|bogie|roll|door|bay|well|flush)/;
 
 function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shapes['hinges']): THREE.Group {
   const C = NAMED, full = detail === 0, far = detail === 2, k = d.paint.k;
-  const { wing, tailplane, fin } = foilsOf(d), { wing: wingMat, tail: tailMat, skin, fin: finMat, nacelle, tip: tipMat, ridge } = NAMED;
+  const { wing, tailplane, fin } = foilsOf(d), { wing: wingMat, tail: tailMat, skin, fin: finMat, nacelle, tip: tipMat, blade2: bladeMat, ridge } = NAMED;
   const cowl = C.cowl, flat = d.engine.flat;
   const bodyPoint = bodyPointOf(d), bulge = bulgeOf(d), LEN = d.body.length, MAIN = d.main, YC = d.yc, W = d.wing;
   /** Fewer segments at lower detail. */
@@ -199,8 +267,10 @@ function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shap
 
   // --- body
   const nose = 6 * k, waist = LEN - 13.6 * k;
-  const ss = [...range(0, 1, n(26, 5)).map((q) => nose * q * q), ...range(nose, waist, n(44, 3)).slice(1), ...range(waist, LEN, n(34, 5)).slice(1)];
-  add(surface(ss, range(-Math.PI, Math.PI, n(96, 12)), (s, a) => bodyPoint(s, a), (s, a) => [s / LEN, 0.5 - a / (2 * Math.PI)]), skin);
+  const ss = [...range(0, 1, n(26, 5)).map((q) => nose * q * q), ...range(nose, waist, n(44, 3)).slice(1), ...range(waist, LEN - 0.9, n(32, 4)).slice(1), ...roundEnd(d, LEN - 0.9, n(30, 3)).slice(1)];
+  const end = far ? null : tailEnd(d, full);
+  add(end?.cut ? without(surface(ss, range(-Math.PI, Math.PI, n(96, 12)), (s, a) => bodyPoint(s, a), (s, a) => [s / LEN, 0.5 - a / (2 * Math.PI)]), end.cut) : surface(ss, range(-Math.PI, Math.PI, n(96, 12)), (s, a) => bodyPoint(s, a), (s, a) => [s / LEN, 0.5 - a / (2 * Math.PI)]), skin);
+  if (end) { add(end.metal, d.tail.face ? C.liner : C.hot); add(end.dark, C.dark); if (end.lamp) add(end.lamp, C.glass); }
   if (d.dorsal && !far) {
     // a thin ridge that runs from the top of the body into the fin
     const [s0, s1, high] = d.dorsal;
@@ -209,8 +279,6 @@ function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shap
       return [MAIN - s, YC + low + (up - low) * h, 0.16 * u ** 0.7 * Math.sign(v) * Math.sqrt(Math.max(0, 1 - h * h))];
     }, (u, v) => [u, v]), ridge);
   }
-  const tailTop = bodyPoint(LEN, 0), tailLow = bodyPoint(LEN, Math.PI);
-  if (!far) add(lathe([[0.001, 0.19 * k], [0.25 * k, 0.15 * k], [0.26 * k, 0.001]], 24, { inside: false }).translate(MAIN - LEN - 0.12 * k, (tailTop[1] + tailLow[1]) / 2, 0), C.dark);
 
   // --- wings; each turns a little about the side of the body, because lift bends it up
   const P = W.parts, at = (z: number) => wing.tAt(z), tStart = at(P.start), tEnd = wing.n, tTip = W.stations.length - 1, [cutIn, cutOut] = W.cut;
@@ -222,9 +290,10 @@ function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shap
   ]);
   const wingTip = wing.fixed(tTip, tEnd, 1, n(14, 4), nx, false, true);
   // the lower blade of a split wing tip
-  const blade = split && !far ? (() => {
-    const e = wing.at(tTip + 1), turn = -0.62, at2 = (k: number, chord: number): Section => ({ le: [e.le[0] - 0.55 - 1.15 * k, e.le[1] + Math.sin(turn) * 1.15 * k, e.le[2] + Math.cos(turn) * 1.15 * k], chord, thick: 0.09, cant: turn });
-    return new Foil([at2(0, 1.0), at2(0.5, 0.62), at2(1, 0.16)]).fixed(0, 2, 1, 4, 8, true, true);
+  const lower = W.tip.blade ?? (split ? { from: 0.55, length: 1.15, back: 1.15, down: 35.5, chord: [1.0, 0.62, 0.16] as const } : null);
+  const blade = lower && !far ? (() => {
+    const e = wing.at(tTip + (W.tip.blade ? 0 : 1)), turn = -rad(lower.down), at2 = (k: number): Section => ({ le: [e.le[0] - lower.from - lower.back * k, e.le[1] + Math.sin(turn) * lower.length * k, e.le[2] + Math.cos(turn) * lower.length * k], chord: lower.chord[k * 2]!, thick: 0.09, cant: turn });
+    return new Foil([at2(0), at2(0.5), at2(1)]).fixed(0, 2, 1, 4, 8, true, true);
   })() : null;
   // canoe-shaped covers for the flap tracks
   const canoes = far ? null : merge(W.tracks.map(([z, l, r]) => {
@@ -236,10 +305,12 @@ function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shap
   const E = d.engine, EX = MAIN - E.s, EY = YC + E.y, around = n(72, 10);
   const cowlLine = new THREE.SplineCurve([[0.02, 1.02], [-0.06, 1.075], [-0.22, 1.135], [-0.6, 1.205], [-1.2, 1.245], [-1.9, 1.235], [-2.6, 1.165], [-3.2, 1.045], [-3.55, 0.955]].map(([x, r]) => new THREE.Vector2(x!, r!))).getPoints(n(40, 9)).map((p) => [p.x, p.y] as const);
   const JOINT = -1.98, joint = cowlLine.findIndex((p) => p[0] < JOINT);
-  const nacFront = lathe(cowlLine.slice(0, joint), around, { squash: flat }), nacRear = teeth(lathe(cowlLine.slice(joint - 1), around, { squash: flat }));
-  /** The saw-tooth edge that makes the 787's engines quieter. */
+  const nacFront = paintable(lathe(cowlLine.slice(0, joint), around, { squash: flat })), nacRear = teeth(lathe(cowlLine.slice(joint - 1), around, { squash: flat }));
+  /** The place on the paint of an engine: from front (0) to rear (1), and round it. */
+  function paintable(g: THREE.BufferGeometry, plain = false) { const p = g.attributes.position!, t = g.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) t.setX(i, plain ? 0 : (0.05 - p.getX(i)) / COWL); return g; }
+  /** The saw-tooth edge that makes the engines of the 787 and the 737 MAX quieter. */
   function teeth(g: THREE.BufferGeometry) {
-    if (!E.teeth || far) return g;
+    paintable(g); if (!E.teeth || far) return g;
     const p = g.attributes.position as THREE.BufferAttribute, end = cowlLine[cowlLine.length - 1]![0], turns = 2 * Math.PI / 16;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), k = Math.max(0, 1 - (x - end) / 0.42);
@@ -271,7 +342,7 @@ function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shap
     // parts keep aircraft coordinates inside the wing group; only the group itself turns
     const pivot: V3 = [0, W.y, (W.root - 0.4) * side], hold = group(`wing ${side}`, body, ...pivot), w = group('', hold, -pivot[0], -pivot[1], -pivot[2]);
     add(m(fixedWing), wingMat, w); add(m(wingTip), tipMat, w);
-    if (blade) add(m(blade), tipMat, w);
+    if (blade) add(m(blade), bladeMat, w);
     if (canoes) add(m(canoes), C.fairing, w);
     if (!far) {
       hang(`flap in ${side}`, w, wing.control(i0 + 0.01, i1 - 0.005, cutIn, n(6)), wingMat, side);
@@ -308,7 +379,7 @@ function buildLevel(d: AirlinerDef, split: boolean, detail: Detail, hinges: Shap
       if (edges) add(edges, C.liner, fan);
       add(spinner, C.dark, fan);
       if (spiral) add(spiral, C.gearPaint, fan);
-      if (full) add(block(-1.4, 0.82, -0.98 * side, 1.1, 0.26, 0.025), nacelle, e); // strake on the inner side
+      if (full) add(paintable(block(-1.4, 0.82, -0.98 * side, 1.1, 0.26, 0.025), true), nacelle, e); // strake on the inner side
     }
     // pylon: a slim body from the engine to the wing
     const tE = at(E.z), chord = wing.at(tE), len = 5.2 * E.size, front = E.s + 0.85 * E.size;
@@ -475,7 +546,8 @@ function lampPoints(d: AirlinerDef): THREE.BufferGeometry {
   const put = (p: V3, c: V3, w: number, what = STEADY) => { pos.push(...p); col.push(...c); pow.push(w); kind.push(what); };
   const tip = wing.point(wing.tAt(d.wing.parts.aileron) + 0.5, 0.02, 1), WHITE: V3 = [1, 0.95, 0.86];
   put([tip[0], tip[1], tip[2] + 0.05], [0.05, 1, 0.35], 2.2); put([tip[0], tip[1], -tip[2] - 0.05], [1, 0.05, 0.03], 2.2);
-  put([d.main - d.body.length - 0.3, d.yc + (d.body.top(d.body.length) + d.body.bottom(d.body.length)) / 2, 0], [1, 0.95, 0.85], 1.4);
+  // the white lamp at the tail: on the very tip of the 737, below the exhaust of the others
+  put([d.main - d.body.length - 0.1, d.yc + (d.tail.face ? d.body.mid(d.body.length) : d.body.bottom(d.body.length) - 0.13), 0], [1, 0.95, 0.85], 1.4);
   const root = wing.point(wing.tAt(d.wing.root + 0.55), 0.004, 1);
   for (const s of [1, -1]) { put([root[0] + 0.05, root[1], root[2] * s], WHITE, 16, LANDING); put([tip[0] - 0.4, tip[1] + 0.03, (tip[2] + 0.04) * s], [0.9, 0.95, 1], 5, STROBE); }
   put([d.main - d.nose + 0.22, d.gear.noseTop * 0.71, 0], WHITE, 12, LANDING);

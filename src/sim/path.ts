@@ -80,7 +80,7 @@ export class Track {
   readonly limit: Float32Array;
 
   /** `cap(x, z, s)` is the speed limit of the place itself; curves and braking distance lower it further. */
-  constructor(points: readonly P2[], cap: (x: number, z: number, s: number) => number, brake = 0.8) {
+  constructor(points: readonly P2[], cap: (x: number, z: number, s: number) => number, brake = 0.8, /** Sideways push allowed in curves. */ sideways = 0.75) {
     this.length = pathLength(points);
     const n = Math.floor(this.length) + 2;
     this.x = new Float64Array(n);
@@ -95,9 +95,14 @@ export class Track {
     this.limit = new Float32Array(n);
     for (let k = n - 1; k >= 0; k--) {
       const curve = Math.abs(this.bend(k));
-      const here = Math.min(cap(this.x[k]!, this.z[k]!, k), curve > 1e-4 ? Math.sqrt(0.75 / curve) : 99);
+      const here = Math.min(cap(this.x[k]!, this.z[k]!, k), curve > 1e-4 ? Math.sqrt(sideways / curve) : 99);
       this.limit[k] = k === n - 1 ? here : Math.min(here, Math.sqrt(this.limit[k + 1]! ** 2 + 2 * brake));
     }
+  }
+  /** The first `n` metres of one track, and from there on another one, beginning at its metre `from`. Both have to meet there. */
+  static join(a: Track, n: number, b: Track, from: number): Track {
+    const put = <T extends Float64Array | Float32Array>(p: T, q: T): T => { const o = new (p.constructor as new (l: number) => T)(n + q.length - from); o.set(p.subarray(0, n)); o.set(q.subarray(from), n); return o; };
+    return Object.assign(Object.create(Track.prototype) as Track, { x: put(a.x, b.x), z: put(a.z, b.z), limit: put(a.limit, b.limit), length: n + b.length - from });
   }
   private angle(k: number): number {
     const n = this.x.length, a = Math.max(0, Math.min(n - 2, k));

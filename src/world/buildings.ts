@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { atmospheric } from './atmosphere';
 import { block, merge, mergeStatic, range, rod, surface, type V3 } from '../aircraft/shape';
-import { BUILDINGS, TOWER, type Building } from '../sim/layout';
+import { BUILDINGS, FIRE_BAYS, TOWER, type Building } from '../sim/layout';
+import { DOOR } from './rescue';
 import { cladding, indoor, noiseMap, roomGlass, solid } from './facades';
 import { Shape, bar, box, glowAt } from './parts';
 import { Signs } from './signs';
 import { landside, mesh, terminal } from './terminal';
+import { crewStation } from './yard';
 
 export interface Buildings { group: THREE.Group; signs: Signs; /** Coloured solids that stay where they are; more may be added until `finish`. */ solids: Shape; finish(): void; setIndoor(k: number): void }
 
@@ -135,6 +137,36 @@ function hangar(b: Building, color: string, s: Shape, signs: Signs): THREE.Group
   return g;
 }
 
+/** The fire station: brick, three doors to the south that roll up (rescue.ts), rooms for the crew on the right, and a tower for drying hoses. */
+function fireStation(b: Building, s: Shape, signs: Signs): THREE.Group {
+  const g = new THREE.Group(), BRICK = '#7b5042', TRIM = '#dcd9cf', x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, front = b.z + b.d / 2, back = b.z - b.d / 2, wall = { rough: 0.85 }, hall = FIRE_BAYS[FIRE_BAYS.length - 1]! + 6;
+  const slab = (xa: number, xb: number, ya: number, yb: number, z: number, thick: number, color = BRICK, f = wall as Parameters<Shape['add']>[2]) => s.add(box((xa + xb) / 2, (ya + yb) / 2, z, xb - xa, yb - ya, thick, 0), color, f);
+  // front wall: pillars between the doors, and what is above them
+  const edges = [x0, ...FIRE_BAYS.flatMap((x) => [x - DOOR.w / 2, x + DOOR.w / 2]), x1];
+  for (let i = 0; i < edges.length; i += 2) slab(edges[i]!, edges[i + 1]!, 0, DOOR.h, front - 0.25, 0.5);
+  slab(x0, x1, DOOR.h, b.h, front - 0.25, 0.5); slab(x0, x1, 0, b.h, back + 0.25, 0.5);
+  for (const x of [x0 + 0.25, hall, x1 - 0.25]) s.add(box(x, b.h / 2, b.z, 0.5, b.h, b.d - 0.1, 0), BRICK, wall);
+  s.add(box(b.x, b.h + 0.1, b.z, b.w - 0.2, 0.3, b.d - 0.2, 0), '#b9bab5', MATT); // flat roof behind a pale edge
+  for (const z of [front, back]) s.add(box(b.x, b.h + 0.25, z, b.w + 0.5, 0.9, 0.7, 0.05), TRIM, PAINT); for (const x of [x0, x1]) s.add(box(x, b.h + 0.25, b.z, 0.7, 0.9, b.d + 0.5, 0.05), TRIM, PAINT);
+  slab(x0 - 0.05, x1 + 0.05, 0, 0.7, front + 0.02, 0.1, '#77756f');
+  // the hall inside: pale walls, floor, lamps, lockers along the back
+  const hx = (x0 + hall) / 2, hw = hall - x0 - 1.1;
+  s.add(box(hx, 0.03, b.z, hw, 0.06, b.d - 1, 0), '#7c7b76', { rough: 0.4 }); s.add(box(hx, 4.4, back + 0.56, hw, 8.6, 0.1, 0), '#d9d7cd', { rough: 0.7, glow: 0.12 }); s.add(box(hx, b.h - 0.35, b.z, hw, 0.1, b.d - 1, 0), '#cfcdc4', { rough: 0.8, glow: 0.1 });
+  for (const x of [x0 + 0.56, hall - 0.31]) s.add(box(x, 4.4, b.z, 0.1, 8.6, b.d - 1, 0), '#d9d7cd', { rough: 0.7, glow: 0.12 });
+  for (const x of FIRE_BAYS) { for (const z of [-7, 0, 7]) s.add(box(x, b.h - 0.6, b.z + z, 5, 0.12, 0.5, 0), '#fff3dc', { rough: 0.4, glow: 3.2 }); for (const e of [-1, 1]) s.add(box(x + e * (DOOR.w / 2 + 0.35), 0.65, front + 1.3, 0.3, 1.3, 0.3), '#e0a81c', PAINT); s.add(box(x, 0.09, b.z, 0.25, 0.02, b.d - 2, 0), '#d9b21c', PAINT); }
+  for (let x = x0 + 2; x < hall - 1.5; x += 1.3) s.add(box(x, 1.25, back + 1.0, 1.1, 2.3, 0.7, 0.03), '#a5281f', { rough: 0.5 });
+  // white frames round the doors, lamps above them, the sign
+  for (const x of FIRE_BAYS) { for (const e of [-1, 1]) s.add(box(x + e * (DOOR.w / 2 + 0.15), DOOR.h / 2, front + 0.06, 0.35, DOOR.h, 0.2, 0), TRIM, PAINT); s.add(box(x, DOOR.h + 0.15, front + 0.06, DOOR.w + 0.65, 0.35, 0.2, 0), TRIM, PAINT); s.add(box(x, 7.15, front + 0.35, 0.9, 0.26, 0.6), WARM, { rough: 0.4, glow: 2.4 }); }
+  signs.text('AIRPORT FIRE RESCUE', { back: '#1d2226', ink: '#ffffff', size: 0.62, lit: 0.9, spacing: 0.04 }, [FIRE_BAYS[1]!, 8.1, front + 0.12], 21, 1.35, SOUTH, 72);
+  // rooms: a door and two rows of windows, also on the right-hand end
+  s.add(box(-755, 1.6, front + 0.05, 1.8, 3.2, 0.12, 0), '#20262b', PANE); s.add(box(-755, 3.45, front + 0.7, 3, 0.2, 1.6), TRIM, PAINT);
+  for (const y of [2.3, 6.0]) { for (const x of [-750.6, -746.4]) { s.add(box(x, y, front + 0.04, 2.9, 1.7, 0.1, 0), '#26343c', { rough: 0.06, glow: 0.5 }); s.add(box(x, y - 0.95, front + 0.14, 3.2, 0.18, 0.3), TRIM, PAINT); } for (let z = back + 5; z < front - 2; z += 5) s.add(box(x1 + 0.03, y, z, 0.1, 1.7, 2.9, 0), '#26343c', { rough: 0.06, glow: 0.5 }); }
+  const glass = mesh(merge([-750.6, -746.4].flatMap((x) => [2.3, 6.0].map((y) => new THREE.PlaneGeometry(2.8, 1.6).translate(x + 748, y, 0)))), roomGlass([4, 3.6, 7], '#101a1e'), false); glass.position.set(-748, 0, front + 0.11); g.add(glass);
+  s.add(box(x1 - 4.6, 7.5, back + 4.6, 5.6, 15, 5.6, 0.06), BRICK, wall); s.add(box(x1 - 4.6, 15.2, back + 4.6, 6.3, 0.6, 6.3, 0.06), TRIM, PAINT); for (const y of [11, 13.4]) s.add(box(x1 - 4.6, y, back + 7.44, 3, 1.1, 0.1, 0), '#2b2f33', MATT);
+  s.add(bar([x0 + 5, b.h, b.z + 4], [x0 + 5, b.h + 9, b.z + 4], 0.07, 6, 0.04), '#e8e8e6', PAINT); s.add(box(b.x - 14, b.h + 1.0, b.z - 4, 3.2, 1.5, 2.4, 0.06), '#bfc4c5', PAINT);
+  return g;
+}
+
 /** The control tower: tapering shaft with a stair window, glazed cab with leaning panes, aerials and a small radar. */
 function tower(s: Shape, signs: Signs): THREE.Group {
   const g = new THREE.Group(), [tx, tz] = TOWER;
@@ -171,7 +203,7 @@ export function createBuildings(noise: THREE.Texture): Buildings {
   const group = new THREE.Group(), solids = new Shape(), signs = new Signs();
   for (const b of BUILDINGS) {
     const own = new Shape();
-    const part = b.id === 'terminal' ? terminal(b, own, signs) : b.id === 'cargo' ? cargo(b, own, signs) : hangar(b, b.id === 'hangar1' ? '#c9d0d4' : '#7d848c', own, signs);
+    const part = b.id === 'terminal' ? terminal(b, own, signs) : b.id === 'cargo' ? cargo(b, own, signs) : b.id === 'fire' ? fireStation(b, own, signs) : b.id === 'crew' ? crewStation(b, own, signs) : hangar(b, b.id === 'hangar1' ? '#c9d0d4' : '#7d848c', own, signs);
     part.updateMatrixWorld(true);
     group.add(keep(part), mesh(own.build(), solid()));
     if (b.id === 'terminal') { const road = new Shape(), l = landside(b, road, signs); group.add(keep(l), mesh(road.build(), solid())); }

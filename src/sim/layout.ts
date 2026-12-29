@@ -121,9 +121,11 @@ export const TAXIWAYS: readonly Taxiway[] = [
   // Hangar driveways, dark in the sketch and without taxi lines
   { id: 'H1', pavement: 'dark', width: 46, corners: [[-1006, Z_TWA], [-1006, -525, 60], [-968, -563]] },
   { id: 'H2', pavement: 'dark', width: 40, corners: [[-1052, Z_TWA], [-1127, -422, 50], [-1127, -470]] },
+  // Road of the fire trucks: from their station over taxiway A to the runway nearest the terminal. Not in the sketch
+  { id: 'F', pavement: 'dark', width: 9, corners: [[-800, -462], [-800, -150, 30], [-650, -150, 30], [-650, -30]] },
 ];
 /** Taxiways that have pavement but no orange line, as drawn. */
-export const UNPAINTED = new Set(['A2-stub', 'H1', 'H2', 'M-1d', 'N-exit-d', 'P-top-d']);
+export const UNPAINTED = new Set(['A2-stub', 'H1', 'H2', 'F', 'M-1d', 'N-exit-d', 'P-top-d']);
 
 export const taxiPath = (t: Taxiway): P2[] => roundedPath(t.corners);
 
@@ -171,6 +173,8 @@ export const AREAS: readonly Area[] = [
   { rect: [-94, -400, 700, -225], pavement: 'apron', radius: 4 },
   { rect: [-1059, -582, -929, -492], pavement: 'dark', angle: 0.785, radius: 3 },
   { rect: [-1232, -470, -1040, -410], pavement: 'dark', radius: 4 },
+  // in front of the fire station
+  { rect: [-808, -488, -724, -446], pavement: 'dark', radius: 3 },
 ];
 /** Public roads behind the buildings. They join the country roads at the northern edge. */
 export interface Road { corners: readonly Corner[]; width: number }
@@ -199,13 +203,19 @@ export const ISLANDS: readonly { rect: Rect; radius: number }[] = [
 /** Grass with a white look inside the runway 2 loop. */
 export const LOOP_ISLAND: Rect = [-1240, 204, -848, 380];
 
-export interface Building { id: 'terminal' | 'cargo' | 'hangar1' | 'hangar2'; x: number; z: number; w: number; d: number; h: number; angle: number }
+export interface Building { id: 'terminal' | 'cargo' | 'hangar1' | 'hangar2' | 'fire' | 'crew'; x: number; z: number; w: number; d: number; h: number; angle: number }
 export const BUILDINGS: readonly Building[] = [
   { id: 'terminal', x: 290, z: -768, w: 756, d: 104, h: 24, angle: 0 },
   { id: 'cargo', x: -458, z: -800, w: 390, d: 104, h: 17, angle: 0 },
   { id: 'hangar1', x: -934, z: -597, w: 118, d: 96, h: 30, angle: 0.785 },
   { id: 'hangar2', x: -1142, z: -508, w: 128, d: 78, h: 24, angle: 0 },
+  // every airport with airliners has to have one, so it is here although the sketch does not show it, like the tower
+  { id: 'fire', x: -770, z: -501, w: 58, d: 26, h: 9, angle: 0 },
+  // the ground crews' station, between the cargo hall and the terminal, so that no stand is far away
+  { id: 'crew', x: -180, z: -742, w: 120, d: 34, h: 10, angle: 0 },
 ];
+/** Middle of each door of the fire station, one per truck; the doors face the runways. */
+export const FIRE_BAYS: readonly number[] = [-787, -775.5, -764];
 export const TOWER: P2 = [-150, -838];
 
 /**

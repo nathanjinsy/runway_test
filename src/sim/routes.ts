@@ -9,7 +9,7 @@ import {
   papiX, type Rect, type Runway, type Stand,
 } from './layout';
 import { GLIDE, PAPI_HEIGHT } from './papi';
-import { Track, roundedPath, type Corner, type P2 } from './path';
+import { Track, pathLength, roundedPath, type Corner, type P2 } from './path';
 import { eyeHeight, tailLength, type Spec } from './specs';
 
 /** 1 = traffic moves left to right, -1 = right to left. All three runways always use the same direction. */
@@ -92,17 +92,21 @@ function arrivalCorners(way: ArrivalWay, stand: Stand | null): Corner[] {
     : [[-333, Z_TWA, 52], [-333, Z_LANE, 52]];
   const viaSecond: Corner[] = [[-262, Z_TWB, 84], [X_SECOND, Z_TWB, 52], [X_SECOND, Z_TWA, 50]];
   switch (way) {
+    case 'E1': return [[-FAR, R1], [X_RIGHT, R1, 80], ...right];
     case 'E2': return [[-FAR, R2], [X_RIGHT, R2, 80], ...right];
     case 'E3': return [[-FAR, R3], [716, R3, 190], [1012, 706, 90], [X_RIGHT, 560, 120], ...right];
+    case 'W1': return [[FAR, R1], [-519, R1, 78], [-519, Z_TWA, 52], ...left];
     case 'W2': return [[FAR, R2], [-368, R2, 84], ...viaSecond, ...left];
     case 'W2-loop': return [[FAR, R2], [-826, R2, 74], [-826, 182, 70], [-1262, 182, 90], [-1262, R2, 78], [-405, R2, 150], ...viaSecond, ...left];
     case 'W3': return [[FAR, R3], [-1165, R3, 78], [-1165, Z_TWC, 92], [X_CENTRE, Z_TWC, 52], [X_CENTRE, Z_TWA, 55], ...left];
   }
 }
 /** Named after the wind direction and the runway: E = traffic moves right (east), W = left (west); -off = take-off. */
-export type ArrivalWay = 'E2' | 'E3' | 'W2' | 'W2-loop' | 'W3';
+export type ArrivalWay = 'E1' | 'E2' | 'E3' | 'W1' | 'W2' | 'W2-loop' | 'W3';
 export type DepartureWay = 'E1-off' | 'E1a-off' | 'E1b-off' | 'E2-off' | 'E3-off' | 'W1-off' | 'W1p-off' | 'W3-off';
-export const ARRIVALS: Record<ArrivalWay, { dir: Dir; runway: RunwayId; /** Where the turn off the runway starts. */ exitX: number }> = {
+export const ARRIVALS: Record<ArrivalWay, { dir: Dir; runway: RunwayId; /** Where the turn off the runway starts. */ exitX: number; /** Only for emergencies: the nose wheel stops here, on the runway, until the fire crew has had a look. */ haltX?: number }> = {
+  // runway 1 is for take-offs, but it is the nearest to the terminal and to the fire station
+  E1: { dir: 1, runway: 1, exitX: X_RIGHT - 80, haltX: 850 }, W1: { dir: -1, runway: 1, exitX: -441, haltX: -370 },
   E2: { dir: 1, runway: 2, exitX: X_RIGHT - 80 }, E3: { dir: 1, runway: 3, exitX: 649 },
   W2: { dir: -1, runway: 2, exitX: -238 }, 'W2-loop': { dir: -1, runway: 2, exitX: -752 }, W3: { dir: -1, runway: 3, exitX: -1087 },
 };
@@ -152,7 +156,7 @@ export function standsBeyond(pad: PadId, dir: Dir, kind: Stand['kind']): Stand[]
 }
 
 export interface Entry { block: string; /** Where the route enters and leaves the block, in metres along the route. */ a: number; b: number }
-export interface Stop { /** Nose wheel position. */ s: number; /** First entry that needs clearance to pass this stop. */ first: number; runway: RunwayId | 0 }
+export interface Stop { /** Nose wheel position. */ s: number; /** First entry that needs clearance to pass this stop. */ first: number; runway: RunwayId | 0; /** On the runway, waiting for the fire crew. */ halt?: true }
 export interface Route {
   track: Track;
   runway: RunwayId;
@@ -170,6 +174,10 @@ export interface Route {
   pauseS?: number;
   /** Where the route ends: the stand, the turning circle, or the far end of the runway. */
   endS: number;
+  /** Emergencies: where the aircraft stops on the runway. */
+  haltS?: number;
+  /** A circuit comes first; after it, `base` goes on from `s - offset`. `south`: it turns away from the terminal, over the end of runway 3. */
+  circuit?: { base: Route; offset: number; south: boolean };
 }
 
 function speedCap(z: number, x: number, s: number, slowFrom: number, runwaySpeed: number): number {
@@ -259,8 +267,35 @@ export function arrivalRoute(way: ArrivalWay, spec: Spec, stand: Stand | null, p
     const at = (x: number) => FAR + dir * x;
     const parts = divide(track, at(-dir * 1399), endS!, spec, waitS);
     if (stand?.way && dir === -1) claimStretch(parts, parts.entries.findIndex((e) => e.block === 'LL') + 1, 'HG');
-    return { track, runway, dir, ...parts, thresholdS: at(threshold(r, dir)), aimS: at(aimPoint(runway, dir, spec)), papiS: at(papiX(runway, dir)), exitS: at(exitX), lineupS: 0, endS: endS!, ...(stand?.pause ? { pauseS: endS! - stand.pause } : {}) };
+    const haltX = ARRIVALS[way].haltX;
+    if (haltX !== undefined) {
+      // cargo aircraft come the other way on the short piece of taxiway A behind W1, so all of it is asked for at once
+      parts.stops = [{ s: at(haltX), first: 1, runway: 0, halt: true }, ...parts.stops.filter((q) => dir === 1 || !['A2', 'LM'].includes(parts.entries[q.first]!.block))];
+    }
+    return { track, runway, dir, ...parts, ...(haltX !== undefined ? { haltS: at(haltX) } : {}), thresholdS: at(threshold(r, dir)), aimS: at(aimPoint(runway, dir, spec)), papiS: at(papiX(runway, dir)), exitS: at(exitX), lineupS: 0, endS: endS!, ...(stand?.pause ? { pauseS: endS! - stand.pause } : {}) };
   });
+}
+
+/** Height of the circuit: 1,500 feet, as usual for airliners. */
+export const CIRCUIT_HEIGHT = 457;
+/** Straight flight between the last turn and the point the wheels aim for, and where the ordinary approach takes over. */
+const FINAL = 5600;
+export const HAND_OVER = 5200;
+/**
+ * Once round the airport and back to land: straight on from where the aircraft is now, two turns, back past the airport on the
+ * outside, and two more turns onto the approach of `base`. The first turn begins at `turnX`; `radius` is that of every turn.
+ */
+export function circuitRoute(base: Route, from: P2, turnX: number, radius: number): Route {
+  const d = base.dir, zf = runwayOf(base.runway).z, south = base.runway === 3, out = zf + (south ? 2 : -2) * radius;
+  const joinS = Math.round(base.aimS) - HAND_OVER, back = base.track.px(base.aimS) - d * (FINAL + radius);
+  const lay = (x: number) => roundedPath([from, [turnX + d * radius, from[1], radius], [turnX + d * radius, out, radius], [x, out, radius], [x, zf, radius], [base.track.px(joinS), zf]], 4);
+  // the way back is made a little longer, so that the whole circuit measures a round number of metres and joins the approach without a seam
+  const long = pathLength(lay(back)), points = lay(back - (d * (Math.ceil(long) - long)) / 2), n = Math.round(pathLength(points)), offset = n - joinS;
+  const track = Track.join(new Track(points, () => 99), n, base.track, joinS), on = (s: number) => s + offset;
+  return {
+    ...base, track, entries: base.entries.map((e) => ({ block: e.block, a: on(e.a), b: on(e.b) })), stops: base.stops.map((q) => ({ ...q, s: on(q.s) })),
+    thresholdS: on(base.thresholdS), aimS: on(base.aimS), papiS: on(base.papiS), exitS: on(base.exitS), endS: on(base.endS), ...(base.haltS !== undefined ? { haltS: on(base.haltS) } : {}), circuit: { base, offset, south },
+  };
 }
 
 /** Where pushback ends: the main wheels on the taxi lane (or on taxiway A), the nose already pointing the way the aircraft will leave. */

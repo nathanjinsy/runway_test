@@ -1,12 +1,16 @@
 import { modelOf, type World } from '../world/world';
 import { drawCrews } from '../world/crews';
+import { drawRescue } from '../world/rescue';
+import { drawYard } from '../world/yard';
+import { VAN } from '../sim/yard';
+import { TRUCK } from '../sim/rescue';
 import { BODY } from '../sim/crew';
 import { Effects } from './effects';
 import type { LiveryId } from '../sim/specs';
 import type { Plane, PlaneState } from '../sim/plane';
 import { wrapAngle } from '../sim/path';
 import { stopBars } from '../sim/stopbars';
-import { DT, type Traffic } from '../sim/traffic';
+import { DT, RUSH_PLANES, type Traffic } from '../sim/traffic';
 
 /** Draws the simulated aircraft with the models in the world. Between two simulation steps it blends positions, so motion stays even. */
 export class TrafficView {
@@ -69,7 +73,7 @@ export class TrafficView {
     this.slots.forEach((id, i) => { if (id !== null && !planes.some((p) => p.id === id)) { this.slots[i] = null; this.world.hide(i); } });
     for (const p of planes) {
       let i = this.slots.indexOf(p.id);
-      if (i < 0) { i = this.slots.indexOf(null); if (i < 0) continue; this.slots[i] = p.id; }
+      if (i < 0) { i = this.slots.indexOf(null); if (i < 0) { if (this.slots.length >= RUSH_PLANES) continue; i = this.slots.push(null) - 1; this.world.room(this.slots.length); } this.slots[i] = p.id; }
       this.world.setModel(i, modelOf(p.spec.id, p.livery), p.livery);
       this.world.planes[i]!.speed = p.phase === 'pushback' ? -p.v : p.v;
       this.put(p, i, k);
@@ -79,6 +83,8 @@ export class TrafficView {
     for (const p of planes) if (p.stand && p.phase === 'parked') brands.set(p.stand.id, p.livery);
     fleet.clear();
     drawCrews(fleet, this.sim.crews, Math.min(1, k), this.sim.time, brands);
+    drawYard(fleet, this.sim.yard, Math.min(1, k));
+    drawRescue(fleet, this.sim.rescue, this.sim.flock, Math.min(1, k), this.sim.time + (Math.min(1, k) - 1) * DT);
     this.world.setWind(this.sim.turningTo ?? this.sim.dir);
     if (Math.abs(this.sim.time - this.looked) > 0.25) { this.looked = this.sim.time; this.world.setHolds(stopBars(planes)); }
     this.shine(); this.tugs(k);
@@ -86,7 +92,7 @@ export class TrafficView {
   private tugs(k: number) { this.sim.tugs.forEach((t, i) => { const m = this.tugsBefore[i]!; this.world.tugs.place(i, m.x + (t.x - m.x) * k, m.z + (t.z - m.z) * k, m.heading + wrapAngle(t.heading - m.heading) * k); }); }
   private put(p: Plane, i: number, k: number) {
     const s = this.at(p, k);
-    this.world.place(i, s.x, s.z, s.heading, s.y, s.pitch, s.roll, { gear: p.gear, flaps: p.flaps, spoilers: p.spoilers, fan: p.engine, steer: -p.steer, lights: p.lights, landing: p.landing, elevator: p.elevator, aileron: p.aileron, rudder: p.rudder, reverse: p.reverse, squat: p.squat, noseUp: p.noseUp, lift: p.lift, strobe: p.strobe });
+    this.world.place(i, s.x, s.z, s.heading, s.y, s.pitch, s.roll, { gear: p.gear, flaps: p.flaps, spoilers: p.spoilers, fan: p.engine, steer: -p.steer, lights: p.lights, landing: p.landing, elevator: p.elevator, aileron: p.aileron, rudder: p.rudder, reverse: p.reverse, squat: p.squat, noseUp: p.noseUp, lift: p.lift, strobe: p.strobe, failed: p.failed });
     if (this.unseen === p.id) this.world.planes[i]!.craft.root.visible = false;
   }
 
@@ -101,6 +107,8 @@ export class TrafficView {
       const [x, z, heading] = u.at(u.s), [front, back] = BODY[u.kind];
       if (u.v || u.s > 1) lit.push({ x, z, heading, front: front * 1.25, back: back * 1.25, moving: u.v > 0.05, ...(u.kind === 'galley' || u.kind === 'fuel' || u.kind === 'loader' ? { beacon: [front * 0.8, u.kind === 'loader' ? 3 : 3.1] as const } : {}) });
     }
+    for (const c of [...this.sim.yard.vans, ...this.sim.yard.others]) if (c.v > 0.05 || (c.kind === 'crew' && c.z < -712 && this.sim.yard.leaving === c)) lit.push({ x: c.x, z: c.z, heading: c.heading, front: VAN.half, back: VAN.half, moving: true, ...(c.kind === 'crew' ? { beacon: [0.25, 3.2] as const } : {}) });
+    if (this.sim.rescue.lights) for (const t of this.sim.rescue.trucks) lit.push({ x: t.x, z: t.z, heading: t.heading, front: TRUCK.front, back: TRUCK.back, moving: true, red: [[10, 4.5, -1.5], [10, 4.5, 1.5], [-3.2, 4.5, 1.7], [-3.2, 4.5, -1.7]] });
     for (const t of this.sim.tugs) if (t.state !== 'home') lit.push({ x: t.x, z: t.z, heading: t.heading, front: 8.98, back: 0, moving: true, beacon: [6, 2.75, 0.69] });
   }
 

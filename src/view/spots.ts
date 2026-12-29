@@ -43,6 +43,16 @@ export function atStand(s: Stand, angle = 0): { eye: V3; look: V3 } {
   }
 }
 
+/** At the ground crew station: beside the first van of the rank, on the apron in front, and above the equipment. */
+export const atCrews = (angle = 0): V3 => ([[-201, 6.2, -721.5], [-141, 9, -659], [-62, 44, -636]] as const)[angle % 3]!.slice() as V3;
+/** Beside the way of the fire trucks: at their station, where they cross the taxiway, beside the runway, and where the aircraft has stopped. */
+export function atRescue(x: number, z: number, star: Plane | null): V3 {
+  if (z < -430) return [-827, 5, -423];
+  if (z < -172) return [-772, 4.6, -192];
+  if (x < -560 && z < -62) return [-694, 3.4, -86];
+  const d = star?.dir ?? 1; return d === 1 ? [908, 10, 78] : [-428, 10, 80];
+}
+
 /** On the gallery round the glass cab of the tower, on the side the aircraft is. */
 export function onTower(x: number, z: number): V3 { const a = Math.atan2(z - TOWER[1], x - TOWER[0]); return [TOWER[0] + Math.cos(a) * 10.5, 66.2, TOWER[1] + Math.sin(a) * 10.5]; }
 

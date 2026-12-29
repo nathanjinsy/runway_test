@@ -3,10 +3,10 @@ import type { TimeName } from '../world/atmosphere';
 import type { Dir } from '../sim/routes';
 
 /** The control bar. It only reports what was pressed and shows the state it is told; main.ts does the work. */
-export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind has turned, but traffic has not yet. */ turning: boolean; rate: number; paused: boolean; names: boolean; sound: boolean; /** The browser still waits for a click. */ soundWaits: boolean; radio: boolean; wantHangar: boolean; wantWide: boolean; wideHere: boolean }
+export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind has turned, but traffic has not yet. */ turning: boolean; rate: number; paused: boolean; names: boolean; sound: boolean; /** The browser still waits for a click. */ soundWaits: boolean; radio: boolean; wantHangar: boolean; wantMax: boolean; wantWide: boolean; wideHere: boolean; /** A special event is running, or being set up. */ scenario: boolean; setting: boolean }
 export interface BarActions {
   mode(m: Mode): void; step(way: 1 | -1): void; time(t: TimeName): void; wind(d: Dir): void; rate(r: number): void; names(): void; sound(): void; radio(): void;
-  arrival(): void; departure(): void; hangar(): void; wide(): void;
+  arrival(): void; departure(): void; hangar(): void; wide(): void; max(): void; scenario(): void;
   photo(): void; film(): void;
 }
 
@@ -21,6 +21,8 @@ const ICONS: Record<string, string> = {
   follow: '<path d="M12 3c1 0 1.500 1.500 1.500 3.500V9l7 4.500v2L13.500 13.500V18l2 1.500V21L12 20l-3.500 1v-1.500l2-1.500v-4.500L3.500 15.500v-2l7-4.500V6.500C10.500 4.500 11 3 12 3z"/>',
   pilot: '<path d="M3 13c1-5 5-8 9-8s8 3 9 8l-3 5H6zM12 5v8M4 13h16"/>',
   wing: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M6.500 15L18 10.500"/>',
+  crew: '<path d="M7 12V9.500a5 5 0 0 1 10 0V12M5.500 12h13M10.500 4.800V9M13.500 4.800V9"/><path d="M8 12v1.500a4 4 0 0 0 8 0V12M5 21c.6-2.600 3-4 7-4s6.400 1.400 7 4"/>',
+  scenario: '<path d="M4 9.500h16V20H4zM4 9.500l1-4.600 15.400 1.300-.4 3.300M8.600 5.200l-1.400 4.300M13.200 5.600l-1.400 4.300M17.600 6l-1.300 3.900"/>',
   day: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800"/>',
   sunset: '<path d="M7 16a5 5 0 0 1 10 0M3 16h18M6 20h12M12 5v3M5 9l1.700 1.700M19 9l-1.700 1.700"/>',
   dusk: '<path d="M3 15h18M6 19h12M9 11.500a4 4 0 0 0 6 0"/><circle cx="17.500" cy="6" r=".8" fill="currentColor"/><circle cx="6.500" cy="7" r=".8" fill="currentColor"/>',
@@ -39,7 +41,7 @@ const ICONS: Record<string, string> = {
 const CAMERAS: readonly [Mode, string, string][] = [
   ['auto', 'Auto', 'The camera finds the best view by itself'], ['sketch', 'Map', 'Straight down, like Nathan’s drawing. Drag to move, wheel to zoom'], ['air', 'Air', 'The whole airport from the air. Drag to turn, right button to move, wheel to zoom'],
   ['tower', 'Tower', 'From the gallery of the control tower'], ['runway', 'Runway', 'Beside the runway, for the next landing or take-off'], ['gate', 'Gate', 'At a gate, cargo stand or hangar'],
-  ['follow', 'Follow', 'Alongside the aircraft. Drag to turn round it'], ['pilot', 'Pilot', 'From the pilot’s seat. Wheel zooms in on the PAPI lights'], ['wing', 'Window', 'Out of a passenger’s window'],
+  ['follow', 'Follow', 'Alongside the aircraft. Drag to turn round it'], ['pilot', 'Pilot', 'From the pilot’s seat. Wheel zooms in on the PAPI lights'], ['wing', 'Window', 'Out of a passenger’s window'], ['crew', 'Crew', 'At the ground crew station, where the teams set out for the stands'],
 ];
 const TIMES: readonly [TimeName, string][] = [['day', 'Day'], ['sunset', 'Sunset'], ['dusk', 'Dusk'], ['night', 'Night']];
 
@@ -62,19 +64,20 @@ export class Bar {
 
     this.title = document.createElement('output'); this.title.className = 'plane';
     row(
-      group('Camera', ...CAMERAS.map(([m, label, tip], i) => press(button(label, `${tip}. Press again for another angle`.replace(/^(The camera finds.*|Straight.*)\. Press again for another angle$/, '$1'), String(i + 1), () => on.mode(m), m), (s) => s.mode === m))),
+      group('Camera', ...CAMERAS.map(([m, label, tip], i) => press(button(label, `${tip}. Press again for another angle`.replace(/^(The camera finds.*|Straight.*)\. Press again for another angle$/, '$1'), String((i + 1) % 10), () => on.mode(m), m), (s) => s.mode === m))),
       group('Aircraft', button('Previous aircraft', 'Previous aircraft', '←', () => on.step(-1), '', 'plain arrow back'), this.title, button('Next aircraft', 'Next aircraft', '→', () => on.step(1), '', 'plain arrow')),
+      group('Save', button('Photo', 'A large photo in full quality, saved in Downloads', 'O', on.photo, 'photo'), button('Film', 'A film in full quality of what this camera sees, saved in Downloads', 'R', on.film, 'film')),
     );
     const speed = (label: string, r: number, tip: string, key = 'T') => press(button(label, tip, key, () => on.rate(r)), (s) => (r === 0 ? s.paused : !s.paused && s.rate === r));
     row(
       group('Call', button('Landing', 'Another aircraft comes in to land', 'A', on.arrival, 'arrival'), button('Take-off', 'The next aircraft leaves its gate', 'D', on.departure, 'departure'),
-        press(button('Hangar', 'The next aircraft that can goes to a hangar', 'H', on.hangar, 'hangar'), () => false, (s) => s.wantHangar), press(button('787', 'American’s Boeing 787, a rare guest', 'B', on.wide), (s) => s.wideHere, (s) => s.wantWide)),
+        press(button('Hangar', 'The next aircraft that can goes to a hangar', 'H', on.hangar, 'hangar'), () => false, (s) => s.wantHangar), press(button('MAX', 'A Boeing 737 MAX: the 7, the 8 and the 9 in turn', 'X', on.max), () => false, (s) => s.wantMax), press(button('787', 'American’s Boeing 787, a rare guest', 'B', on.wide), (s) => s.wideHere, (s) => s.wantWide)),
+      group('Scenario', press(button('Scenario', 'A go-around, a bird strike, or the rush hour', 'E', on.scenario, 'scenario'), (s) => s.scenario && !s.setting, (s) => s.setting)),
       group('Traffic runs', press(button('To the left', 'The wind turns, and traffic runs from right to left', 'W', () => on.wind(-1), 'left', 'plain'), (s) => s.dir === -1, (s) => s.turning && s.dir === 1), press(button('To the right', 'The wind turns, and traffic runs from left to right', 'W', () => on.wind(1), 'right', 'plain'), (s) => s.dir === 1, (s) => s.turning && s.dir === -1)),
       group('Light', ...TIMES.map(([t, label]) => press(button(label, `${label} light`, 'S', () => on.time(t), t), (s) => s.time === t))),
       group('Speed', speed('Pause', 0, 'Pause', 'Space'), speed('1×', 1, 'Real speed'), speed('2×', 2, 'Twice as fast'), speed('4×', 4, 'Four times as fast')),
       group('Show', press(button('Names', 'Names of the aircraft in the picture', 'N', on.names, 'names'), (s) => s.names)),
       group('Hear', press(button('Sound', 'Everything that can be heard', 'M', on.sound, 'sound'), (s) => s.sound, (s) => s.soundWaits), press(button('Radio', 'Tower, ground and pilots on the radio', 'V', on.radio, 'radio'), (s) => s.sound && s.radio)),
-      group('Save', button('Photo', 'A large photo in full quality, saved in Downloads', 'O', on.photo, 'photo'), button('Film', 'A film in full quality of what this camera sees, saved in Downloads', 'R', on.film, 'film')),
     );
   }
   show(s: BarState, plane: string) { for (const m of this.marks) m(s); if (this.title.textContent !== plane) this.title.textContent = plane; }

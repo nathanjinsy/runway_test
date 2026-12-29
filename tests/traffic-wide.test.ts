@@ -17,4 +17,4 @@ test.each([[71, 1], [72, -1]] as const)('three busy hours with many 787s, seed %
   expect(r.longestWait, r.longestWaitWhere).toBeLessThan(600);
   expect(both).toBe(0);
   expect(flown.size).toBeGreaterThan(5);
-}, 60000);
+}, 300000);

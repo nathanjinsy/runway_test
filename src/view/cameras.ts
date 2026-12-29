@@ -6,7 +6,7 @@ import { SHOTS, type Shot } from '../film/shots';
 import { papiX } from '../sim/layout';
 import { Director, leftToStand, nextAtGate, nextOnRunway, type Cut, type Kind } from './director';
 import type { Stage } from './pipeline';
-import { atStand, besideRunway, onTower } from './spots';
+import { atCrews, atRescue, atStand, besideRunway, onTower } from './spots';
 import type { TrafficView } from './traffic';
 import { WindowFrame } from './window';
 
@@ -99,7 +99,7 @@ export class Cameras {
   /** The best aircraft for a kind of camera: the one chosen, if it can be shown from there. */
   private suits(kind: Kind, p: Plane | null): Plane | null {
     const { sim } = this.traffic, here = p && p.phase !== 'gone' ? p : null;
-    if (kind === 'air') return here;
+    if (kind === 'air' || kind === 'crew' || kind === 'rescue') return here;
     if (kind === 'runway') return here && nextOnRunway(sim) && ['approach', 'flare', 'rollout', 'line-up', 'take-off', 'climb'].includes(here.phase) ? here : nextOnRunway(sim) ?? here;
     if (kind === 'gate') return here && (here.stand && (['parked', 'pushback', 'tow-in', 'start-up'].includes(here.phase) || leftToStand(here) < 400)) ? here : nextAtGate(sim) ?? here;
     if (kind === 'pilot' || kind === 'follow' || kind === 'tower') return here ?? this.worth()[0] ?? null;
@@ -117,7 +117,7 @@ export class Cameras {
   }
   private show(c: Cut) {
     this.leave();
-    const kind: Kind = c.plane || c.kind === 'air' ? c.kind : 'air';
+    const kind: Kind = c.plane || c.kind === 'air' || c.kind === 'crew' || c.kind === 'rescue' ? c.kind : 'air';
     this.kind = kind; this.angle = c.angle; if (c.plane) this.plane = c.plane;
     const p = this.plane;
     if (kind === 'air') {
@@ -136,6 +136,8 @@ export class Cameras {
       this.orbit.enabled = false;
       if (kind === 'pilot') { this.zoom = 40; this.camera.fov = 40; this.near(1); }
       else if (kind === 'gate') { this.stand = p!.phase === 'pushback' || p!.phase === 'start-up' ? this.traffic.sim.tugs.find((t) => t.plane === p)?.stand ?? p!.stand : p!.stand; this.near(0.6); }
+      else if (kind === 'crew') { this.eye.set(...atCrews(c.angle)); this.near(0.6); }
+      else if (kind === 'rescue') { const t = this.traffic.sim.rescue.trucks[0]!; this.eye.set(...atRescue(t.x, t.z, this.traffic.sim.scenario?.star ?? null)); this.near(0.6); }
       else if (kind === 'runway') { this.eye.set(...besideRunway(p!, c.angle)); this.near(0.6); }
       else if (kind === 'wing') { this.camera.fov = 52; this.near(0.35); this.frame.mesh.visible = true; }
       else this.near(0.6);
@@ -160,7 +162,7 @@ export class Cameras {
   update(dt: number) {
     this.clock += dt;
     if (this.mode === 'auto') { const c = this.director.update(dt); if (c) { this.onCut(false); this.show(c); } }
-    else if (this.kind !== 'fixed' && this.kind !== 'sketch' && this.kind !== 'air') {
+    else if (this.kind !== 'fixed' && this.kind !== 'sketch' && this.kind !== 'air' && this.kind !== 'crew' && this.kind !== 'rescue') {
       // the aircraft has left, or there is nothing more to see from here: on to the next one
       const p = this.plane, over = !p || p.phase === 'gone' || (this.kind === 'runway' && (p.phase === 'climb' ? p.y > 420 : p.phase === 'taxi-in' || p.phase === 'parked')) || (this.kind === 'gate' && (p.phase === 'taxi-out' || p.phase === 'line-up'));
       this.lost = over ? this.lost + dt : 0;
@@ -176,6 +178,7 @@ export class Cameras {
     } else if (this.kind === 'wing' && p) this.fromWindow(p);
     else if (this.kind === 'follow' && p) this.alongside(p, dt);
     else if ((this.kind === 'tower' || this.kind === 'runway' || this.kind === 'gate') && p) this.watch(p, dt);
+    else if (this.kind === 'crew' || this.kind === 'rescue') this.onGround(dt);
     else {
       this.orbit.update(); this.keepInside();
     }
@@ -229,6 +232,23 @@ export class Cameras {
     const f = this.stage.focus;
     if (this.kind === 'gate' && this.stand) { f.center.set(this.stand.x, 0, this.stand.stopZ + 24); f.radius = 78; f.height = 34; if (this.stand.way) f.center.set(A.x, 0, A.z); }
     else { f.center.set(w.x, w.y < 60 ? w.y * 0.4 : w.y, w.z); f.radius = 64 + Math.min(40, w.y); f.height = 34 + Math.min(60, w.y); }
+  }
+  /** Watches the teams at their station, or the fire trucks at work. */
+  private onGround(dt: number) {
+    const { sim } = this.traffic, cam = this.camera; let long = 12, high = 1.8;
+    if (this.kind === 'crew') {
+      const v = this.angle % 3 ? undefined : sim.yard.leaving;
+      if (v && v.state === 'out') A.set(v.x, high, v.z); else if (v) { A.set(-171, 1.6, -719); long = 24; } else { A.set(this.angle % 3 ? -178 : -163, high, this.angle % 3 ? -704 : -718); long = this.angle % 3 === 2 ? 170 : this.angle % 3 ? 92 : 34; }
+    } else {
+      const r = sim.rescue, star = sim.scenario?.star ?? null, t = r.trucks[0]!; high = 3;
+      const [x, y, z] = atRescue(t.x, t.z, star);
+      if (Math.hypot(this.eye.x - x, this.eye.z - z) > 1) { this.onCut(false); this.eye.set(x, y, z); this.fresh = true; }
+      if (z > 0 && star?.phase === 'stopped') { const w = this.traffic.where(star); A.set(w.x - Math.cos(w.heading) * 4, 4, w.z); long = 62; } else { A.set(t.x + Math.cos(t.heading) * 5, high, t.z + Math.sin(t.heading) * 5); long = r.state === 'alarm' ? 46 : r.state === 'standby' ? 56 : 27; if (r.state === 'standby') A.set(-655, 4, -112); }
+    }
+    const d = Math.max(8, this.eye.distanceTo(A)), wide = 2 * Math.atan(long / 0.62 / 2 / d), fov = clamp((2 * Math.atan(Math.tan(wide / 2) / cam.aspect)) / DEG, 5, 46) * this.aside.near;
+    if (this.fresh) { this.aim.copy(A); cam.fov = fov; this.fresh = false; } else { this.aim.lerp(A, 1 - Math.exp(-dt * 4)); cam.fov += (clamp(fov, 1.5, 70) - cam.fov) * (1 - Math.exp(-dt * 1.4)); }
+    cam.position.copy(this.eye); cam.up.set(0, 1, 0); cam.lookAt(this.aim); this.sway(1); this.turnAside(); cam.updateProjectionMatrix();
+    this.focus([A.x, 0, A.z], Math.max(46, long * 0.9), 30);
   }
   /** Tiny movements of a hand-held camera; the longer the lens, the smaller the angle. */
   private sway(k: number) { const t = this.clock, a = this.camera.fov * DEG * 0.0045 * k; this.camera.rotateY(a * (Math.sin(t * 0.83) + 0.6 * Math.sin(t * 1.91 + 1) + 0.25 * Math.sin(t * 4.3 + 2))); this.camera.rotateX(a * (Math.sin(t * 0.67 + 2) + 0.5 * Math.sin(t * 2.23) + 0.2 * Math.sin(t * 5.1 + 1))); }

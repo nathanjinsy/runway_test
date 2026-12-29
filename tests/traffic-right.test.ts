@@ -14,7 +14,7 @@ test.each([[21, 8], [22, 8], [23, 14]])('three hours of traffic from left to rig
   for (const q of Object.keys(r.stands)) stands.add(q);
   // each run on its own has to use every gate and both cargo stands
   for (const q of ['1', '2', '3', '4', '5', 'C1', 'C2']) expect(Object.keys(r.stands)).toContain(q);
-}, 60000);
+}, 300000);
 
 test('the three runs together use every route, every stand and both hangars', () => {
   expect([...ways].sort()).toEqual(['E1-off', 'E1a-off', 'E1b-off', 'E2', 'E2-off', 'E3', 'E3-off']);

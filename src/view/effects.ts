@@ -1,3 +1,4 @@
+import { BANGS } from '../sim/scenario';
 import type { Traffic } from '../sim/traffic';
 import type { Plane } from '../sim/plane';
 import type { Smoke } from '../world/smoke';
@@ -46,10 +47,20 @@ export class Effects {
         // reversed thrust blows it forwards
         if (p.reverse > 0.5) for (const side of [-1, 1]) for (let i = some(dt * 30); i > 0; i--) { const [x, z] = at(p.spec.wheelbase * 0.3 + r(2), side * (p.spec.small ? 5.75 : 7.9) * K + r(1.5)); this.smoke.puff('spray', x, 0.2, z, c * (v + 7 + r(4)) - s * r(3), 1.2 + Math.random() * 1.6, s * (v + 7 + r(4)) + c * r(3), 0.8, 4.2, 0.9 + Math.random() * 0.5, 0.17 * much); }
       }
+      // an engine that birds have flown into: bangs with flames behind it, then soot for a while
+      if (p.failed && this.sim.scenario?.star === p && dt > 0) {
+        const since = this.sim.time - this.sim.scenario.struck, E = d.engine, rear = (d.main - E.s - 4.0 * E.size) * K, h = (d.yc + E.y) * K, flat = Math.cos(w.pitch), up = Math.sin(w.pitch), [x, z] = at(rear * flat - h * up, p.failed * E.z * K), y = w.y + h * flat + rear * up - p.failed * Math.sin(w.roll) * E.z * K;
+        if (since < 34 && p.airborne) {
+          const lit = BANGS.some((b) => since >= b && since < b + 0.16);
+          for (let i = lit ? some(dt * 260) : 0; i > 0; i--) { const back = Math.random(), carry = v * (0.93 - 0.35 * back); this.smoke.puff('flame', x - c * back * 5 + r(0.4), y + r(0.35), z - s * back * 5 + r(0.4), c * carry + r(3), p.climbRate + r(2), s * carry + r(3), 0.8, 1.9 - back, 0.14 + Math.random() * 0.16, 0.95); }
+          const much = since < 3 ? 1 : Math.max(0, 1 - (since - 3) / 31) ** 1.5;
+          for (let i = some(dt * 46 * much); i > 0; i--) { const back = Math.random() * dt * v; this.smoke.puff('soot', x - c * back, y + r(0.3), z - s * back, c * v * 0.10 + r(1.2), p.climbRate * 0.25 + r(0.8), s * v * 0.10 + r(1.2), 0.7, 3.4 + Math.random() * 2.6, 2.4 + Math.random() * 1.8, 0.34 * (0.35 + 0.65 * much)); }
+        }
+      }
       // hot air behind the engines; reversed thrust goes forwards and up instead, and is gone at once
       if (p.engine > 0.06 && p.reverse < 0.4) {
         const E = d.engine, up = Math.sin(w.pitch), flat = Math.cos(w.pitch), rear = (d.main - E.s - 4.3 * E.size) * K, h = (d.yc + E.y) * K;
-        for (const side of [-1, 1]) { const [x, z] = at(rear * flat - h * up, side * E.z * K); this.heat.put(x, w.y + h * flat + rear * up - side * Math.sin(w.roll) * E.z * K, z, -c * flat, -up, -s * flat, p.engine * (1 - p.reverse), E.size); }
+        for (const side of [-1, 1]) if (side !== p.failed) { const [x, z] = at(rear * flat - h * up, side * E.z * K); this.heat.put(x, w.y + h * flat + rear * up - side * Math.sin(w.roll) * E.z * K, z, -c * flat, -up, -s * flat, p.engine * (1 - p.reverse), E.size); }
       }
       // vapour from the ends of the flaps
       if (this.wet > 0.2 && p.airborne && w.y < 420 && p.flaps > 0.3) {

@@ -69,7 +69,7 @@ export function contrails(sky: { value: THREE.Texture | null }, layout: { uK: TH
 export class Vapour {
   readonly mesh: THREE.Mesh;
   private readonly a: THREE.InstancedBufferAttribute; private readonly b: THREE.InstancedBufferAttribute; private readonly g = new THREE.InstancedBufferGeometry(); private n = 0;
-  constructor(private readonly most = 16) {
+  constructor(private readonly most = 24) {
     const pos: number[] = [], idx: number[] = [];
     for (let i = 0; i <= 24; i++) { const t = i / 24, k = i * 2; pos.push(t, -1, 0, t, 1, 0); if (i < 24) idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
     this.g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.g.setIndex(idx);

@@ -61,6 +61,8 @@ export class Crew {
   readonly bridge: Bridge | null;
   state: CrewState = 'home';
   time = 0;
+  /** The people are here. They come from their station (yard.ts); until then only the vehicles can begin. */
+  staffed = true;
   private readonly named = new Map<string, Unit>();
 
   constructor(readonly stand: Stand, first: Spec) {
@@ -186,7 +188,7 @@ export class Crew {
     // platforms go up and down only while the vehicle stands at the aircraft
     const there = u.s >= u.stop - 0.02, raise = u.height ? u.height : u.low;
     if (work ? there : u.lift > u.low) u.lift += Math.max(-0.42 * dt, Math.min(0.42 * dt, (work ? raise : u.low) - u.lift));
-    if (this.time < (work ? u.wait : u.linger)) return;
+    if (this.time < (work ? u.wait : u.linger) || (u.kind === 'person' && work && !this.staffed)) return;
     if (!work && !u.round && u.lift > u.low + 0.02) return;
     const forward = work || u.round, end = work ? (u.s > u.stop + 0.05 ? u.track.length : u.stop) : u.round ? (u.s === 0 ? 0 : u.track.length) : 0;
     const left = Math.abs(end - u.s), person = u.kind === 'person', push = person ? 1.2 : 0.8;

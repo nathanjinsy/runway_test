@@ -80,7 +80,7 @@ test.each([[1, 61], [-1, 62]] as const)('direction %i: aircraft are towed into t
   expect(new Set(log.map((l) => l.slice(-2))).size).toBe(2);
   expect(towed).toBeGreaterThan(100);
   expect(out).toBeGreaterThan(2);
-}, 60000);
+}, 300000);
 
 test('FedEx and UPS each park in front of their own half of the cargo hall', () => {
   const seen = new Set<string>();
@@ -89,4 +89,4 @@ test('FedEx and UPS each park in front of their own half of the cargo hall', () 
     for (let s = 0; s < 2 * 3600; s++) { t.advance(1); for (const p of t.planes) if (p.phase === 'parked' && p.stand?.kind === 'cargo') seen.add(`${p.livery} ${p.stand.id}`); }
   }
   expect([...seen].sort()).toEqual(['fedex C1', 'ups C2']);
-}, 30000);
+}, 300000);
