@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { GUESTS, type Guest } from '../src/sim/specs';
 import { FLEET, Traffic, type TrafficEvent } from '../src/sim/traffic';
 import { expectSafe } from './rules';
 import { run } from './watch';
@@ -53,17 +54,16 @@ test('the viewer can ask for flights and change their mind about the wind', () =
   expect(t.dir).toBe(-1);
 });
 
-test('the viewer can call in the 787, in both directions', () => {
+test('the viewer can call in a widebody, in both directions', () => {
   for (const [seed, dir] of [[8, 1], [9, -1]] as const) {
     const t = new Traffic({ seed, dir, maxPlanes: 8, fleet: FLEET });
     t.advance(300);
     t.requestWide();
-    const waiting = t.wantWide;
-    for (let s = 0; s < 900 && !t.planes.some((p) => p.spec.wide); s++) t.advance(1);
-    const p = t.planes.find((q) => q.spec.wide);
-    expect(p?.livery).toBe('american');
-    expect(waiting ? t.wantWide : false).toBe(false);
-    t.requestWide(); // one is enough
-    expect(t.wantWide).toBe(false);
+    const guest = t.wantWide!, here = (g: Guest) => t.planes.some((q) => q.spec.id === g.id && q.livery === g.livery);
+    expect(guest, 'the first of the list that is not here').toBe(GUESTS.find((g) => !here(g)));
+    t.requestWide(); // one at a time
+    expect(t.wantWide).toBe(guest);
+    for (let s = 0; s < 900 && t.wantWide; s++) t.advance(1);
+    expect(t.wantWide).toBe(null); expect(here(guest)).toBe(true);
   }
 });

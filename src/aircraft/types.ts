@@ -6,8 +6,8 @@ import { profile, type V3 } from './shape';
  * Local axes: +X forward, +Y up, +Z right wing. The origin is on the ground between the main wheels.
  * Distances called `s` run back from the nose tip, heights in body curves are relative to the body centre line.
  */
-/** A321neo, 737-800, 737 MAX 7, 8 and 9, 787-8, 767-300ER with winglets, and the 767-300F freighter without and with winglets. */
-export type TypeId = 'a321' | 'b738' | 'b37m' | 'b38m' | 'b39m' | 'b788' | 'b763' | 'b763f' | 'b763fw';
+/** A321neo, 737-800, 737 MAX 7, 8 and 9, 777-300ER, 787-8, 767-300ER with winglets, and the 767-300F freighter without and with winglets. */
+export type TypeId = 'a321' | 'b738' | 'b37m' | 'b38m' | 'b39m' | 'b77w' | 'b788' | 'b763' | 'b763f' | 'b763fw';
 type Curve = (s: number) => number;
 type Pt = readonly [s: number, y: number];
 
@@ -21,6 +21,8 @@ export interface TailEnd {
   pipe?: { r: number; out: number };
   /** The 737 ends in a slanted face instead: the exhaust, flush in a steel plate, and above it the smaller inlet for cooling air. */
   face?: { exhaust: Opening; plate: Opening; inlet: Opening };
+  /** The 777 ends in an upright edge like a blade. Its exhaust is a rounded notch in the left side only: where it begins, height of its middle, and half its height at the end. */
+  notch?: { s: number; y: number; h: number };
 }
 export interface BodyShape { length: number; top: Curve; bottom: Curve; half: Curve; mid: Curve }
 /** Doors, windows and panel lines. Pane corners are [s, angle from the top]. */
@@ -34,6 +36,8 @@ export interface BodyPaint {
   /** Hatches without a window: on the right side below the cabin floor, or the big one on the left of the freighter. */
   hatches: readonly { s: number; y0: number; y1: number; w: number; side: 1 | -1 }[];
   panes: readonly (readonly Pt[])[];
+  /** Where the nose cone is joined to the body, if not in the usual place. */
+  cone?: number;
 }
 export interface WingDef {
   /** Side of the body, where the leading edge is at `lead`. */
@@ -82,11 +86,15 @@ export interface AirlinerDef {
   /** Long low fillet in front of the fin: from, to, and height where it meets the fin. */
   dorsal?: readonly [number, number, number];
   /** `flat` squeezes the lower side of the cover, as on the 737. */
-  engine: { s: number; y: number; z: number; size: number; flat: number; /** Saw-tooth rear edge, as on the 787. */ teeth?: boolean };
+  engine: { s: number; y: number; z: number; size: number; flat: number; /** Saw-tooth rear edge, as on the 787. */ teeth?: boolean; /** Number of fan blades, 18 if not given. */ blades?: number };
   gear: {
     z: number; top: number; radius: number; width: number; spread: number;
-    /** Distance between the two axles of one leg; 0 = a single axle. */
+    /** Distance between the first and the last axle of one leg; 0 = a single axle. */
     bogie: number;
+    /** Three axles on each leg, as on the 777. */
+    three?: boolean;
+    /** How the wheels of one leg hang in the air, in radians: the front ones lower (-) or higher (+). -0.2 if not given. */
+    tilt?: number;
     noseTop: number; noseRadius: number; noseWidth: number; noseSpread: number;
     /** Travel of the main legs. */
     travel: number;
@@ -326,6 +334,57 @@ const b788: AirlinerDef = {
   shade: 72,
 };
 
+/**
+ * Measurements from Boeing's airport planning document D6-58329-2, revision G; the outline of body, wing and tail was traced on its drawing
+ * of the 777-300ER. The tail end was drawn after photographs.
+ */
+const b77w: AirlinerDef = {
+  id: 'b77w', main: 37.11, nose: 5.89, yc: 5.66,
+  body: {
+    length: 73.08,
+    top: profile([[0, -0.62], [0.08, -0.40], [0.2, -0.16], [0.45, 0.12], [0.8, 0.36], [1.05, 0.49], [1.25, 0.64], [1.5, 0.87], [2.0, 1.28], [2.4, 1.51], [2.8, 1.70], [3.3, 1.90], [3.8, 2.08], [4.5, 2.30], [5.2, 2.48], [6, 2.65], [7, 2.83], [8, 2.98], [9, 3.07], [10.4, 3.10], [57, 3.10], [60, 3.03], [62, 2.95], [64, 2.80], [66, 2.58], [68, 2.33], [70, 2.09], [71.6, 1.92], [73.08, 1.77]]),
+    bottom: profile([[0, -0.62], [0.08, -0.84], [0.2, -1.03], [0.45, -1.27], [0.8, -1.51], [1.25, -1.72], [2, -1.98], [2.8, -2.22], [3.8, -2.49], [5.2, -2.78], [6, -2.90], [7, -3.01], [8.5, -3.08], [10, -3.10], [53.8, -3.10], [55, -3.07], [56, -2.99], [57, -2.87], [58, -2.71], [59, -2.51], [60, -2.29], [62, -1.84], [64, -1.39], [66, -0.95], [68, -0.50], [70, -0.05], [72, 0.40], [73.08, 0.63]]),
+    half: profile([[0, 0], [0.08, 0.25], [0.2, 0.40], [0.45, 0.62], [0.8, 0.86], [1.25, 1.11], [2, 1.46], [2.8, 1.77], [3.8, 2.09], [5.2, 2.47], [6, 2.66], [7, 2.85], [8, 2.99], [9, 3.07], [10.2, 3.10], [54.5, 3.10], [56, 3.06], [58, 2.94], [60, 2.73], [62, 2.44], [64, 2.05], [66, 1.62], [68, 1.24], [69, 1.05], [70, 0.82], [71, 0.57], [72, 0.31], [72.6, 0.16], [73.08, 0.04]]),
+    mid: profile([[0, -0.62], [0.8, -0.55], [2, -0.35], [4.5, -0.15], [8, -0.03], [10, 0], [53.8, 0], [58, 0.20], [62, 0.55], [66, 0.82], [70, 1.02], [73.08, 1.20]]),
+  },
+  paint: {
+    k: 1.5, cone: 1.08,
+    rings: [3.9, 5.75, 9.2, 13.9, 18.6, 23.3, 27.6, 31.6, 35.6, 39.6, 43.6, 48.2, 52.9, 57.6, 61.2, 64.4, 68.0, 71.2],
+    windows: { from: 8.08, to: 58.5, y: 0.43, w: 0.26, h: 0.39 },
+    doors: [6.74, 17.07, 32.92, 46.46, 59.67].map((s) => ({ s, y0: -0.54, y1: 1.34, w: 1.07 })),
+    exits: [],
+    hatches: [{ s: 11.8, y0: -2.62, y1: -0.70, w: 2.7, side: 1 }, { s: 51.2, y0: -2.62, y1: -0.80, w: 2.05, side: 1 }, { s: 56.5, y0: -2.40, y1: -1.30, w: 0.95, side: 1 }],
+    panes: [
+      [[1.26, 0.035], [1.90, 0.03], [1.95, 0.25], [1.98, 0.45], [1.98, 0.62], [1.74, 0.87], [1.50, 0.70], [1.34, 0.42]],
+      [[1.86, 0.955], [2.14, 0.71], [2.48, 0.81], [2.34, 1.17]],
+      [[2.46, 1.185], [2.60, 0.845], [2.98, 0.945], [2.91, 1.20]],
+    ],
+  },
+  tail: { metal: 73.08, notch: { s: 72.02, y: 1.18, h: 0.46 } },
+  fairing: [22.0, 27.4, 40.4, 45.6],
+  wing: {
+    root: 3.1, lead: 26.89, y: 4.18, sweep: 34.36, dihedral: 5.7, curve: [10, 0.0011, 0.13],
+    stations: [[1.4, 14.4, 0.140, 3.2], [3.1, 13.23, 0.138, 2.8], [6.5, 10.88, 0.122, 2.0], [10.6, 8.30, 0.110, 1.3], [12.4, 7.68, 0.106, 1.1], [18, 5.77, 0.100, 0.2], [24, 3.76, 0.096, -0.8], [28, 2.68, 0.094, -1.3], [31.2, 2.12, 0.092, -1.6]],
+    // the raked tip: the front edge turns sharply backwards, hardly upwards
+    tip: { steps: 8, step: 0.152, cant: 9, sweep: [1.30, 0.22], taper: 0.70 },
+    parts: { start: 2.3, flapIn: [3.7, 10.2], flapOut: [11.2, 22.8], aileron: 29.6 },
+    cut: [0.80, 0.76],
+    spoilers: [[4.2, 7.4], [11.6, 14.3], [14.35, 17.0], [17.05, 19.7], [19.75, 22.4]],
+    slats: [[4.3, 8.3], [10.9, 17.2], [17.25, 23.6], [23.65, 30.6]],
+    tracks: [[8.4, 4.7, 0.31], [13.9, 4.3, 0.28], [19.3, 3.7, 0.23]],
+    flex: 3.8,
+  },
+  tailplane: [[63.3, 0.80, 0.7, 6.8, 0.10], [65.0, 1.02, 2.81, 5.9, 0.10], [70.44, 1.88, 9.5, 2.98, 0.095], [71.75, 2.03, 10.72, 2.05, 0.075]],
+  elevatorEnd: 9.9,
+  fin: [[60.15, 2.0, 8.85, 0.095], [61.0, 2.85, 8.32, 0.10], [62.05, 3.92, 7.68, 0.10], [69.5, 11.5, 3.15, 0.10], [70.45, 12.4, 2.56, 0.09], [71.3, 12.82, 1.9, 0.07]],
+  rudder: [3.3, 12.05],
+  maps: { wing: [-13.2, 25.8, 34.6], tail: [-37.7, 15.6, 11.5], finBase: 1.95 },
+  dorsal: [58.4, 62.4, 4.2],
+  engine: { s: 25.76, y: -2.80, z: 9.61, size: 1.59, flat: 0, blades: 22 },
+  gear: { z: 5.485, top: 4.15, radius: 0.66, width: 0.53, spread: 0.70, bogie: 2.93, three: true, tilt: 0.2, noseTop: 3.55, noseRadius: 0.546, noseWidth: 0.42, noseSpread: 0.44, travel: 0.5, doors: true },
+  shade: 90,
+};
+
 /** The freighter: no cabin windows, a crew door, and a large cargo door on the left. */
 const cargoPaint: BodyPaint = { ...b763.paint, windows: null, exits: [], doors: [b763.paint.doors[0]!], hatches: [...b763.paint.hatches, { s: 10.1, y0: -0.88, y1: 1.72, w: 3.4, side: -1 }] };
 const b763fw: AirlinerDef = { ...b763, id: 'b763fw', paint: cargoPaint };
@@ -334,7 +393,7 @@ const b763f: AirlinerDef = {
   wing: { ...b763.wing, stations: [...b763.wing.stations.slice(0, -1), [22.3, 2.28, 0.098, -1.5]], tip: { steps: 8, step: 0.19, cant: 26, sweep: [0.62, 0.55], taper: 0.72 } },
 };
 
-export const TYPES: Record<TypeId, AirlinerDef> = { a321, b738, b37m, b38m, b39m, b788, b763, b763f, b763fw };
+export const TYPES: Record<TypeId, AirlinerDef> = { a321, b738, b37m, b38m, b39m, b77w, b788, b763, b763f, b763fw };
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export { smooth };

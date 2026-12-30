@@ -123,9 +123,19 @@ export const TAXIWAYS: readonly Taxiway[] = [
   { id: 'H2', pavement: 'dark', width: 40, corners: [[-1052, Z_TWA], [-1127, -422, 50], [-1127, -470]] },
   // Road of the fire trucks: from their station over taxiway A to the runway nearest the terminal. Not in the sketch
   { id: 'F', pavement: 'dark', width: 9, corners: [[-800, -462], [-800, -150, 30], [-650, -150, 30], [-650, -30]] },
+  // The insides of the tightest corners are paved a little wider, as at real airports, because the wheels of a 777 cut them. Not in the sketch
+  { id: 'X-r', pavement: 'concrete', corners: [[815, -330], [815, Z_TWA, 57], [900, Z_TWA]] },
+  { id: 'X-m', pavement: 'concrete', corners: [[-245, Z_LANE], [-333, Z_LANE, 65], [-333, Z_TWA, 65], [-245, Z_TWA]] },
+  { id: 'X-c', pavement: 'concrete', corners: [[X_CENTRE - 90, Z_TWC], [X_CENTRE, Z_TWC, 63], [X_CENTRE, 620]] },
+  { id: 'X-b', pavement: 'concrete', corners: [[X_CENTRE - 90, Z_TWB], [X_CENTRE, Z_TWB, 63], [X_CENTRE, 105]] },
+  { id: 'X-n', pavement: 'concrete', corners: [[X_SECOND - 90, Z_TWB], [X_SECOND, Z_TWB, 63], [X_SECOND, 105]] },
+  { id: 'X-a', pavement: 'concrete', corners: [[X_CENTRE - 90, Z_TWA], [X_CENTRE, Z_TWA, 66], [X_CENTRE, -155]] },
+  { id: 'X-s', pavement: 'concrete', corners: [[X_SECOND - 90, Z_TWA], [X_SECOND, Z_TWA, 61], [X_SECOND, -155]] },
+  { id: 'X-l', pavement: 'concrete', corners: [[-826, 290], [-826, 182, 77], [-960, 182]] },
+  { id: 'X-k', pavement: 'dark', corners: [[-520, Z_LANE], [-600, Z_LANE, 95], [-681, -322]] },
 ];
 /** Taxiways that have pavement but no orange line, as drawn. */
-export const UNPAINTED = new Set(['A2-stub', 'H1', 'H2', 'F', 'M-1d', 'N-exit-d', 'P-top-d']);
+export const UNPAINTED = new Set(['A2-stub', 'H1', 'H2', 'F', 'M-1d', 'N-exit-d', 'P-top-d', 'X-r', 'X-m', 'X-c', 'X-b', 'X-n', 'X-a', 'X-s', 'X-l', 'X-k']);
 
 export const taxiPath = (t: Taxiway): P2[] => roundedPath(t.corners);
 

@@ -57,7 +57,7 @@ function pose(s: Shot, w: World, colours: number) {
 const crafts = Math.min(8, Number(q.get('planes') ?? 8));
 /** The traffic a viewer sees first; it has been running for a while, so that something is already going on. */
 const begin = () => {
-  const t = new Traffic({ seed: Number(q.get('seed') ?? Math.floor(Math.random() * 1e6)), dir: q.get('dir') === 'left' ? -1 : 1, maxPlanes: crafts, windEvery: 1500, fleet: FLEET, first: MAX_FAMILY });
+  const t = new Traffic({ seed: Number(q.get('seed') ?? Math.floor(Math.random() * 1e6)), dir: q.get('dir') === 'left' ? -1 : 1, maxPlanes: crafts, windEvery: 1500, fleet: FLEET, first: ['b77w', ...MAX_FAMILY] });
   t.advance(150);
   return t;
 };
@@ -290,7 +290,7 @@ async function start() {
       if (landing() && landing()!.eta > 20) lines.push('Hold ↑ or ↓ to fly higher or lower, and watch the lights change');
       put(newsBox, lines.join('. '));
       const chosen = cameras.plane && cameras.plane.phase !== 'gone' ? `${cameras.plane.flight}  ${cameras.plane.spec.name.replace(/^(Airbus|Boeing) /, '')}` : 'None';
-      bar.show({ mode: cameras.mode, time, dir: sim.dir, turning: sim.turningTo !== null, rate, paused, names, sound: sound.on, soundWaits: sound.blocked, radio: sound.radioOn, wantHangar: sim.wantHangar, wantMax: sim.wantMax !== null, wantWide: sim.wantWide, wideHere: sim.planes.some((k) => k.spec.wide && k.phase !== 'gone'), scenario: sim.scenario !== null, setting: !!jump || (!!sim.scenario && !sim.scenario.ready) }, chosen);
+      bar.show({ mode: cameras.mode, time, dir: sim.dir, turning: sim.turningTo !== null, rate, paused, names, sound: sound.on, soundWaits: sound.blocked, radio: sound.radioOn, wantHangar: sim.wantHangar, wantMax: sim.wantMax !== null, wantWide: sim.wantWide !== null, scenario: sim.scenario !== null, setting: !!jump || (!!sim.scenario && !sim.scenario.ready) }, chosen);
       menu.show({ kind: sim.scenario?.kind ?? null, setting: !!sim.scenario && !sim.scenario.ready, ahead: !!sim.scenario?.ahead() });
       document.body.classList.toggle('idle', hidden || (clock() - stirred > 4200 && !bar.busy && !menu.open));
     };

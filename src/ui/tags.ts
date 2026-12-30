@@ -3,7 +3,7 @@ import type { Plane } from '../sim/plane';
 import type { LiveryId } from '../sim/specs';
 
 /** Colour by which each airline is known, for the card and the labels. */
-export const BRAND: Record<LiveryId, string> = { american: '#3f9de0', united: '#4a78e0', delta: '#e0314a', fedex: '#ff7a1a', ups: '#ffb81c', southwest: '#ffd966' };
+export const BRAND: Record<LiveryId, string> = { american: '#3f9de0', united: '#4a78e0', delta: '#e0314a', fedex: '#ff7a1a', ups: '#ffb81c', southwest: '#ffd966', cathay: '#35b8a6' };
 
 /** Labels with flight numbers above the aircraft, for views in which they are small. A click chooses the aircraft. */
 export class Tags {

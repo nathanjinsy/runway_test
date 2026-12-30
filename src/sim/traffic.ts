@@ -11,10 +11,10 @@ import { Plane, type Phase } from './plane';
 import { Rescue } from './rescue';
 import {
   ALL_STANDS, ARRIVALS, DEPARTURES, HAND_OVER, PAD_IDS, arrivalRoute, circuitRoute, departureRoute, fits, isRunway, moveRoute, pushbackPath, standsBeyond, blockAt,
-  type ArrivalWay, type DepartureWay, type Dir, type OutRoute, type PadId, type Route, type RunwayId,
+  ROUND, type ArrivalWay, type DepartureWay, type Dir, type OutRoute, type PadId, type Route, type RunwayId,
 } from './routes';
 import { Scenario, type ScenarioKind } from './scenario';
-import { AIRLINES, MAX_FAMILY, SPECS, tailLength, type LiveryId, type Spec } from './specs';
+import { AIRLINES, GUESTS, MAX_FAMILY, SHARES, SPECS, tailLength, type Guest, type LiveryId, type Spec } from './specs';
 import { Tug } from './tug';
 import { Yard } from './yard';
 
@@ -43,8 +43,11 @@ export interface TrafficOptions {
 export type EventKind = 'spawn' | 'touchdown' | 'parked' | 'pushback' | 'lift-off' | 'gone' | 'go-around' | 'wind-asked' | 'wind-changed' | 'circle' | 'move' | 'hangar' | 'circuit' | 'bird-strike';
 export interface TrafficEvent { t: number; kind: EventKind; plane?: Plane; x?: number; z?: number }
 
-/** The mix of aircraft shown in the demo. American uses few large aircraft, so its 787 is a rare sight. Of the 737 MAX, the 8 is the most common. */
-export const FLEET: readonly Spec['id'][] = ['a321', 'b738', 'b38m', 'a321', 'b763', 'b763f', 'b38m', 'b738', 'a321', 'b39m', 'b738', 'b38m', 'b763', 'a321', 'b37m', 'b39m', 'b763f', 'b788'];
+/**
+ * The mix of aircraft shown in the demo: two of five at the passenger gates are widebodies. American uses few large aircraft, so its 787 is a
+ * rare sight. Of the 737 MAX, the 8 is the most common.
+ */
+export const FLEET: readonly Spec['id'][] = ['a321', 'b77w', 'b738', 'b38m', 'a321', 'b763', 'b763f', 'b77w', 'b38m', 'b738', 'a321', 'b39m', 'b77w', 'b738', 'b38m', 'b763', 'b77w', 'a321', 'b37m', 'b77w', 'b39m', 'b763f', 'b788', 'b77w'];
 
 /** Each cargo company loads in front of its own half of the hall. */
 export const CARGO_HOME: Partial<Record<string, LiveryId>> = { C1: 'fedex', C2: 'ups' };
@@ -98,8 +101,9 @@ export class Traffic {
   private wantArrival = false;
   /** The viewer wants to see an aircraft go to a hangar. */
   wantHangar = false;
-  /** The viewer wants to see the large 787, which otherwise comes only now and then. */
-  wantWide = false;
+  /** The widebody that the viewer has called, until it is on its way. */
+  wantWide: Guest | null = null;
+  private lastWide = -1;
   /** The 737 MAX that the viewer has called, until it is on its way. */
   wantMax: Spec['id'] | null = null;
   private lastMax = -1;
@@ -131,7 +135,7 @@ export class Traffic {
     const start = STANDS.filter((s) => this.specFor(s.kind));
     for (let i = 0; i < Math.min(start.length - 2, Math.floor(this.o.maxPlanes / 2)); i++) {
       const stand = start.splice(Math.floor(this.random() * start.length), 1)[0]!;
-      const wish = stand.kind === 'passenger' ? first.shift() : undefined, p = this.create(wish ? SPECS[wish] : this.specFor(stand.kind)!, stand);
+      const wish = stand.kind === 'passenger' ? first.shift() : undefined, p = this.create(wish ? SPECS[wish] : this.specFor(stand.kind)!, stand, wish && SHARES[wish]?.[0]);
       p.park(stand);
       p.turnaround = 5 + i * 45 + this.random() * 20;
       this.crewOf(stand)!.serve(p.spec, 70);
@@ -148,8 +152,12 @@ export class Traffic {
   // ---- things the viewer can ask for
   requestArrival() { this.wantArrival = true; }
   requestHangar() { this.wantHangar = true; if (this.dir === 1) this.requestDeparture(); else this.wantArrival = true; }
-  /** Brings in the 787, unless one is here already. */
-  requestWide() { if (this.o.fleet.includes('b788') && !this.wideAbout) { this.wantWide = true; this.wantArrival = true; } }
+  /** Brings in the next widebody of the list, one after the other, but first those that are not here. */
+  requestWide() {
+    const list = GUESTS.filter((g) => this.o.fleet.includes(g.id)), n = list.length; if (this.wantWide || !n) return;
+    const at = (k: number) => (this.lastWide + 1 + k) % n, k = list.findIndex((_, i) => !this.planes.some((p) => p.spec.id === list[at(i)]!.id && p.livery === list[at(i)]!.livery && !this.away(p)));
+    this.lastWide = at(Math.max(0, k)); this.wantWide = list[this.lastWide]!; this.wantArrival = true;
+  }
   /** Brings in the next member of the 737 MAX family, one after the other, but first those that are not here. */
   requestMax() {
     if (this.wantMax) return;
@@ -203,7 +211,7 @@ export class Traffic {
     this.onEvent({ t: this.time, kind: 'spawn', plane: p });
     return p;
   }
-  /** Somebody who is about to take off from runway 1, or can be ready soon. The 787 is too large for this. */
+  /** Somebody who is about to take off from runway 1, or can be ready soon. The widest types are too large for this. */
   volunteer(): Plane | null {
     const near = ['line-up', 'taxi-out', 'start-up', 'pushback'] as Phase[];
     for (const phase of near) { const p = this.planes.find((q) => q.phase === phase && this.canPlay(q) && !(phase === 'line-up' && q.phaseTime > 1)); if (p) return p; }
@@ -223,7 +231,7 @@ export class Traffic {
   }
   /** Birds have hit an engine just after take-off. */
   strike(p: Plane, side: -1 | 1) {
-    p.failed = side; p.reason = 'one engine has failed';
+    p.fail(side); p.reason = 'one engine has failed';
     this.onEvent({ t: this.time, kind: 'bird-strike', plane: p });
     this.drop(p);
     this.comeBack(p, true);
@@ -270,8 +278,6 @@ export class Traffic {
   /** An aircraft is at this stand, or so near that the ground crew has to set out. */
   private readonly expects = (s: Stand) => this.planes.some((p) => (p.stand === s || p.waitingFor === s) && (p.phase === 'parked' || p.phase === 'pushback' || ((p.phase === 'approach' || p.phase === 'circuit') && p.eta < 60) || SOON.has(p.phase)) && !(p.way! in DEPARTURES && p.phase !== 'pushback'));
   private crewOf(s: Stand): Crew | undefined { return this.crews.find((c) => c.stand.id === s.id); }
-  /** A 787 is at the airport. Its wings reach over the edge of the turning circles, so those stay empty until it has left. */
-  private get wideAbout() { return this.planes.some((p) => p.spec.wide && !this.away(p)); }
   private tugOf(s: Stand): Tug { return this.tugs.find((t) => t.stand.id === s.id)!; }
   /** An empty hangar this type fits into; only one aircraft at a time is on its way there. */
   private freeHangar(spec: Spec): Stand | undefined {
@@ -280,14 +286,13 @@ export class Traffic {
   }
   private pick<T>(list: readonly T[]): T | undefined { return list[Math.floor(this.random() * list.length)]; }
   private specFor(kind: Stand['kind']): Spec | undefined {
-    const noWide = this.wideAbout || PAD_IDS.some((id) => this.owner.has(id));
-    const fits = this.o.fleet.map((id) => SPECS[id]).filter((s) => s.stand === kind && !(s.wide && noWide));
+    const fits = this.o.fleet.map((id) => SPECS[id]).filter((s) => s.stand === kind);
     // while only one type is drawn, it uses the cargo stands too
     return this.pick(fits) ?? (this.o.fleet.length === 1 ? SPECS[this.o.fleet[0]!] : undefined);
   }
-  private create(spec: Spec, stand?: Stand | null): Plane {
+  private create(spec: Spec, stand?: Stand | null, who?: LiveryId): Plane {
     const home = stand && spec.stand === 'cargo' ? CARGO_HOME[stand.id] : undefined;
-    const livery = home ?? this.pick((Object.keys(AIRLINES) as LiveryId[]).filter((l) => AIRLINES[l].flies.includes(spec.id)))!;
+    const livery = who ?? home ?? this.pick(SHARES[spec.id] ?? (Object.keys(AIRLINES) as LiveryId[]).filter((l) => AIRLINES[l].flies.includes(spec.id)))!;
     const p = new Plane(++this.ids, spec, this.number(livery, spec), livery);
     this.planes.push(p);
     return p;
@@ -350,16 +355,16 @@ export class Traffic {
     });
     const way = ways.includes('W2-loop') ? 'W2-loop' : this.pick(ways);
     if (!way) return;
-    const p = this.create(place.spec, place.stand);
+    const p = this.create(place.spec, place.stand, place.livery);
     p.stand = place.stand; p.pad = place.pad; p.waitingFor = place.waitingFor;
     if (place.stand) this.owner.set(`S${place.stand.id}`, p.id);
     if (place.pad) this.owner.set(place.pad, p.id);
     this.approach(p, way);
     if (way === 'W2-loop') this.lastLoop = this.time;
     this.nextArrival = this.time + (this.rush ? RUSH_ARRIVALS : this.o.arrivalEvery) * (0.6 + 0.8 * this.random());
-    if (p.spec.wide) this.wantWide = false;
+    if (place.livery && this.wantWide) this.wantWide = null;
     if (p.spec.id === this.wantMax) this.wantMax = null;
-    this.wantArrival = this.wantWide || this.wantMax !== null;
+    this.wantArrival = this.wantWide !== null || this.wantMax !== null;
     if (p.stand?.kind === 'hangar') this.wantHangar = false;
     this.onEvent({ t: this.time, kind: 'spawn', plane: p });
   }
@@ -384,21 +389,19 @@ export class Traffic {
     return this.o.loopEvery ? this.loopDue || chance < (spec.small ? 0.15 : 0.5) : spec.small && chance < 0.15;
   }
   /** A free stand, or a turning circle to wait on while another aircraft is still at the stand. */
-  private findStand(): { spec: Spec; stand: Stand | null; pad: PadId | null; waitingFor: Stand | null } | undefined {
+  private findStand(): { spec: Spec; stand: Stand | null; pad: PadId | null; waitingFor: Stand | null; livery?: LiveryId } | undefined {
     if (this.planes.some((q) => this.homeless(q))) return undefined; // the next free place is for somebody who is already in the air
     if (this.wantWide) {
       const gate = this.pick(STANDS.filter((s) => s.kind === 'passenger' && !this.owner.has(`S${s.id}`)));
-      // it can only come while the turning circles are empty
-      if (gate && !this.wideAbout && !PAD_IDS.some((id) => this.owner.has(id))) return { spec: SPECS.b788, stand: gate, pad: null, waitingFor: null };
-      return undefined; // nobody else takes the next free place
+      return gate && { spec: SPECS[this.wantWide.id], stand: gate, pad: null, waitingFor: null, livery: this.wantWide.livery }; // nobody else takes the next free place
     }
     if (this.wantMax) { const gate = this.pick(STANDS.filter((s) => s.kind === 'passenger' && !this.owner.has(`S${s.id}`))); return gate && { spec: SPECS[this.wantMax], stand: gate, pad: null, waitingFor: null }; }
     if (this.wantHangar || this.random() < this.o.maintenance) {
-      const spec = SPECS[this.pick(this.o.fleet)!], hangar = this.freeHangar(spec);
+      const spec = SPECS[this.pick(this.o.fleet.filter((id) => !SPECS[id].wide)) ?? this.o.fleet[0]!], hangar = this.freeHangar(spec); // the widest types do not fit into them
       if (hangar) return { spec, stand: hangar, pad: null, waitingFor: null };
     }
     const free = STANDS.filter((s) => !this.owner.has(`S${s.id}`) && this.specFor(s.kind));
-    if ((!free.length || this.random() < 0.4) && !this.wideAbout) {
+    if (!free.length || this.random() < 0.4) {
       const spec = SPECS[this.o.fleet[0]!];
       for (const pad of spec.small ? PAD_IDS : []) {
         if (this.owner.has(pad)) continue;
@@ -450,7 +453,7 @@ export class Traffic {
   private findPlace(p: Plane) {
     const stand = this.pick(STANDS.filter((s) => s.kind === p.spec.stand && suits(s, p) && !this.owner.has(`S${s.id}`)));
     if (stand) { p.stand = stand; this.owner.set(`S${stand.id}`, p.id); }
-    else if (p.spec.small && !this.wideAbout && p.eta < 100) for (const pad of PAD_IDS) {
+    else if (p.spec.small && p.eta < 100) for (const pad of PAD_IDS) {
       const next = this.owner.has(pad) ? undefined : standsBeyond(pad, this.dir, 'passenger').find((s) => this.planes.some((q) => q.phase === 'parked' && q.stand === s && !q.failed) && !this.planes.some((q) => q.waitingFor === s));
       if (next) { p.pad = pad; p.waitingFor = next; this.owner.set(pad, p.id); break; }
     }
@@ -500,7 +503,7 @@ export class Traffic {
     this.owner.set(`S${stand.id}`, p.id);
     const old = p.route!, got = this.got.get(p);
     // straight to the stand if the aircraft has not yet been cleared for the part of the lane beside the circle
-    const beside = old.entries.findIndex((e) => e.block === p.pad) - 1;
+    let beside = old.entries.findIndex((e) => e.block === p.pad); while (!old.entries[beside]!.block.startsWith('L')) beside--;
     if (!got || (p.phase === 'taxi-in' && !got[beside] && !got.some((g, i) => g && i > beside))) { this.owner.delete(p.pad!); p.pad = null; }
     this.reroute(p, arrivalRoute(p.way as ArrivalWay, p.spec, stand, p.pad), old);
   }
@@ -526,6 +529,7 @@ export class Traffic {
     const blocks = new Set<string>(stand.way ? ['HG'] : []); if (this.wanted) kept = new Set([...kept, this.wanted]);
     for (let x = Math.min(stand.x - half, tail, nose); x <= Math.max(stand.x + half, tail, nose); x += 5) { const b = blockAt(x, path.z); if (b) blocks.add(b); }
     route.entries.forEach((e, i) => { if (i < (route.stops[0]?.first ?? 0)) blocks.add(e.block); });
+    if (p.spec.wide) for (const b of [...blocks]) if (ROUND[b]) blocks.add(ROUND[b]!); // its wings reach over the edge of the turning circles
     if ([...blocks].some((b) => this.owner.has(b))) return blocks;
     if ([...blocks].some((b) => kept.has(b))) return undefined;
     // arrivals about to use the lane go first

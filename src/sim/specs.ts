@@ -1,24 +1,31 @@
 /**
  * Real airlines and the types they fly today; livery.ts paints them. American retired its last 767 in 2020. Southwest received the first
- * 737 MAX 7 of all airlines on 15 December 2026 and starts flying it in 2027; Delta gets its first MAX in 2027 and has none here.
+ * 737 MAX 7 of all airlines on 15 December 2026 and starts flying it in 2027; Delta gets its first MAX in 2027 and has none here. Delta
+ * retired its last 777 in 2020. Cathay Pacific, the flag carrier of Hong Kong, flies the 777-300ER to Los Angeles and San Francisco.
  */
-export type LiveryId = 'american' | 'united' | 'delta' | 'fedex' | 'ups' | 'southwest';
+export type LiveryId = 'american' | 'united' | 'delta' | 'fedex' | 'ups' | 'southwest' | 'cathay';
 export const AIRLINES: Record<LiveryId, { name: string; code: string; flies: readonly Spec['id'][] }> = {
-  american: { name: 'American', code: 'AA', flies: ['a321', 'b738', 'b788', 'b38m'] },
-  united: { name: 'United', code: 'UA', flies: ['a321', 'b738', 'b763', 'b38m', 'b39m'] },
+  american: { name: 'American', code: 'AA', flies: ['a321', 'b738', 'b788', 'b38m', 'b77w'] },
+  united: { name: 'United', code: 'UA', flies: ['a321', 'b738', 'b763', 'b38m', 'b39m', 'b77w'] },
   delta: { name: 'Delta', code: 'DL', flies: ['a321', 'b738', 'b763'] },
   fedex: { name: 'FedEx', code: 'FX', flies: ['b763f'] },
   ups: { name: 'UPS', code: '5X', flies: ['b763f'] },
   southwest: { name: 'Southwest', code: 'WN', flies: ['b37m', 'b38m'] },
+  cathay: { name: 'Cathay Pacific', code: 'CX', flies: ['b77w'] },
 };
+/** Who comes how often with a type, where not every airline that has it is seen equally often. American uses few large aircraft. */
+export const SHARES: Partial<Record<Spec['id'], readonly LiveryId[]>> = { b77w: ['cathay', 'cathay', 'cathay', 'united', 'united', 'american'] };
+/** The widebodies the viewer can call, in this order. */
+export interface Guest { id: Spec['id']; livery: LiveryId }
+export const GUESTS: readonly Guest[] = [{ id: 'b77w', livery: 'cathay' }, { id: 'b788', livery: 'american' }, { id: 'b77w', livery: 'united' }, { id: 'b77w', livery: 'american' }];
 
 /** Sizes and speeds of the aircraft types. Metres and seconds, as drawn: everything is 1.25 times life size. */
 export interface Spec {
-  id: 'a321' | 'b738' | 'b37m' | 'b38m' | 'b39m' | 'b788' | 'b763' | 'b763f';
+  id: 'a321' | 'b738' | 'b37m' | 'b38m' | 'b39m' | 'b77w' | 'b788' | 'b763' | 'b763f';
   name: string;
   /** Fits the turning circles, the small hangar and the short runway entrances. */
   small: boolean;
-  /** Wings so wide that nobody may use the turning circles while it is about; too large for the hangars. */
+  /** Wings so wide that nobody may go round a turning circle while it passes; too large for the hangars. */
   wide?: true;
   length: number;
   span: number;
@@ -40,6 +47,8 @@ export interface Spec {
 export interface Service {
   /** Front doors: passengers on the left, galley truck on the right; the third number is half the width of the body there. */
   door: readonly [s: number, sill: number, half: number];
+  /** The same half width for the galley truck, where the body gets wider behind the door. */
+  galley?: number;
   /** Half the width of the body, and the cargo doors on the right side. */
   half: number;
   front: readonly [s: number, sill: number];
@@ -66,6 +75,8 @@ export const SPECS: Record<Spec['id'], Spec> = {
   a321: { id: 'a321', name: 'Airbus A321neo', small: true, length: 44.51 * K, span: 35.8 * K, wheelbase: 16.9 * K, overhang: 5.07 * K, eye: [19.6 * K, 4.7 * K], approach: 71, rotate: 75, thrust: 2.55, stand: 'passenger', service: { door: [5.05, 3.1, 1.96], half: 1.975, front: [9.4, 2.0], rear: [30.6, 2.1], containers: false, fuel: [21.3, 10.5, 1] } },
   b738: { id: 'b738', name: 'Boeing 737-800', small: true, length: 39.47 * K, span: 35.79 * K, wheelbase: 15.6 * K, overhang: 4.03 * K, eye: [17.4 * K, 4.1 * K], approach: 71, rotate: 74, thrust: 2.6, stand: 'passenger', service: { door: [5.0, 2.68, 1.86], half: 1.88, front: [9.0, 1.62], rear: [26.6, 1.78], containers: false, fuel: [19.4, 10.6, 1] } },
   b763: { ...LARGE, id: 'b763', name: 'Boeing 767-300ER', thrust: 2.45, stand: 'passenger', service: LARGE_SERVICE },
+  // the 777-300ER from Boeing's document D6-58329-2
+  b77w: { small: false, wide: true, id: 'b77w', name: 'Boeing 777-300ER', length: 73.86 * K, span: 64.8 * K, wheelbase: 31.22 * K, overhang: 5.89 * K, eye: [34.85 * K, 5.5 * K], approach: 75, rotate: 81, thrust: 2.45, stand: 'passenger', service: { door: [6.74, 5.12, 2.82], galley: 3.04, half: 3.1, front: [11.8, 3.05], rear: [51.2, 3.05], containers: true, fuel: [33.4, 14.1, -1] } },
   b788: { small: false, wide: true, id: 'b788', name: 'Boeing 787-8', length: 56.72 * K, span: 60.12 * K, wheelbase: 22.78 * K, overhang: 5.41 * K, eye: [24.9 * K, 5.7 * K], approach: 72, rotate: 77, thrust: 2.45, stand: 'passenger', service: { door: [6.3, 4.48, 2.52], half: 2.885, front: [11.0, 2.6], rear: [37.21, 2.76], containers: true, fuel: [26.4, 13.2, -1] } },
   b763f: { ...LARGE, id: 'b763f', name: 'Boeing 767-300F', thrust: 2.4, stand: 'cargo', service: { ...LARGE_SERVICE, main: [10.1, 3.98] } },
 };

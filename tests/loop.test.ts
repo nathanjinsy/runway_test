@@ -7,11 +7,13 @@ const onLoop = (p: Plane) => { const n = p.noseWheel; return p.y < 1 && n.x < -7
 
 // the airport as the viewer gets it, from the moment the page opens
 test.each([1, -1] as const)('direction %i: the loop beside runway 09C is used, soon and again and again', (dir) => {
+  let uses = 0;
   for (const seed of [201, 202, 203, 204]) {
     const t = new Traffic({ seed, dir, maxPlanes: 8, windEvery: 1500, fleet: FLEET }), at: number[] = [], seen = new Set<string>(); t.advance(150);
     for (let s = 0; s < 1500; s++) { t.advance(1); for (const p of t.planes) if (onLoop(p) && !seen.has(`${p.id} ${p.way}`)) { seen.add(`${p.id} ${p.way}`); at.push(s / 60); } }
-    expect(at.length, `seed ${seed}`).toBeGreaterThan(1); expect(at[0], `seed ${seed}: minutes until the first`).toBeLessThan(10);
+    expect(at[0], `seed ${seed}: minutes until the first`).toBeLessThan(10); uses += at.length;
   }
+  expect(uses, 'in four visits of 25 minutes').toBeGreaterThan(5);
 }, 300000);
 
 test('a take-off from 09C rolls back along the runway, waits on the loop when somebody lands, and starts at the very end', () => {

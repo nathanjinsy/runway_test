@@ -3,7 +3,7 @@
  * panel; those run through the same page, buttons and cameras a viewer uses. No drawing in here either.
  */
 import type { Topic } from '../sim/radio';
-import { FLEET, Traffic } from '../sim/traffic';
+import { Traffic } from '../sim/traffic';
 import type { Mode } from '../view/cameras';
 import type { Act } from './hand';
 import { FRAME, HOT_AIR, SCENES, by, ease, findScene, framesOf, hand, lens, mix3, middle, trafficOf, type Scene } from './scenes';
@@ -15,6 +15,8 @@ export type PanelScene = Omit<Scene, 'look'> & { panel: Panel };
 export type AnyScene = Scene | PanelScene;
 export const hasPanel = (s: AnyScene): s is PanelScene => 'panel' in s;
 
+/** The aircraft at the airport when this film was made, before the 777 came. */
+const FLEET = ['a321', 'b738', 'b38m', 'a321', 'b763', 'b763f', 'b38m', 'b738', 'a321', 'b39m', 'b738', 'b38m', 'b763', 'a321', 'b37m', 'b39m', 'b763f', 'b788'] as const;
 const NOW = { fleet: FLEET, loopEvery: 480 } as const, CREWS = { ...NOW, first: ['b38m', 'b39m', 'b37m'] } as const;
 const BIRDS = { traffic: { seed: 13, dir: 1, ...CREWS }, play: ['bird-strike', 150] } as const satisfies Partial<Scene>;
 

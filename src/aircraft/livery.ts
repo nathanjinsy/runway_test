@@ -63,9 +63,9 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   const on = (s: number, y: number, side: number) => XY(s, Math.max(b.bottom(s), Math.min(y, b.top(s))), side);
   const art: BodyArt = {
     d, K, L,
-    area(color, pts) {
+    area(color, pts, only) {
       g.fillStyle = color;
-      for (const side of [-1, 1]) {
+      for (const side of only ? [only] : [-1, 1]) {
         g.beginPath();
         pts.forEach((p, i) => { const n = pts[(i + 1) % pts.length]!; for (let q = 0; q < 12; q++) { const c = on(p[0] + ((n[0] - p[0]) * q) / 12, p[1] + ((n[1] - p[1]) * q) / 12, side); if (i || q) g.lineTo(c[0], c[1]); else g.moveTo(c[0], c[1]); } });
         g.fill();
@@ -189,7 +189,7 @@ export function paintBody(d: AirlinerDef, l: Livery, relief = true): BodyMaps {
   });
   for (const side of [-1, 1]) for (const pane of layout.panes) frame(byAngle(pane), side);
   // nose cone joint, small vents and probes' plates
-  line((c) => { c.beginPath(); c.moveTo(X(1.28 * K), 0); c.lineTo(X(1.28 * K), H); c.stroke(); }, 2.2, 0.4);
+  line((c) => { c.beginPath(); c.moveTo(X(layout.cone ?? 1.28 * K), 0); c.lineTo(X(layout.cone ?? 1.28 * K), H); c.stroke(); }, 2.2, 0.4);
   for (const side of [-1, 1]) for (const [s, y] of [[7.3, -0.9], [12.1, -1.0], [20.9, -1.1]] as const) { path(g, round((s * L) / 37.57, y * K, 0.16, 0.16, 0.079), side); g.fillStyle = 'rgba(90,94,100,0.8)'; g.fill(); }
 
   // bare metal at the very end of the tail
@@ -213,7 +213,7 @@ interface Lettering { s: number; /** Height of the base line and of a capital le
 /** Tools for painting the body. Places are metres from the nose tip and metres above the centre line. */
 export interface BodyArt {
   d: AirlinerDef; K: number; L: number;
-  area(color: string, corners: readonly Pt[]): void;
+  area(color: string, corners: readonly Pt[], side?: 1 | -1): void;
   /** Everything below a line, a line along the body, and everything behind an edge given from the top (0) to the belly (1). */
   below(color: string, edge: readonly Pt[]): void;
   stripe(color: string, edge: readonly Pt[], width: number): void;
@@ -227,6 +227,9 @@ export interface FinArt {
   g: Pen;
   fill(color: string | CanvasGradient): void;
   area(color: string, corners: readonly (readonly [number, number])[]): void;
+  /** A shape in metres from the nose tip and above the centre line, the same on both sides. `along` gives the drawing's own sideways place for such a distance. */
+  shape(color: string, pts: readonly Pt[]): void;
+  along(s: number): number;
   /** Runs `draw` in metres around a point of the fin, readable from outside, cut off at the fin's edges. */
   local(along: number, up: number, draw: (g: Pen) => void): void;
 }
@@ -258,7 +261,7 @@ const wave = (L: number, k: number, table: readonly Pt[]): Pt[] => table.map(([t
 
 const RED = '#b00c25';
 const american: Livery = {
-  base: '#bcc1c5', shine: 84, engine: '#b6bbbf', tip: '#dfe1e3', ridge: '#c6cacd', registration: { a321: 'N448AN', b738: 'N807NN', b38m: 'N343RY', b788: 'N802AN' },
+  base: '#bcc1c5', shine: 84, engine: '#b6bbbf', tip: '#dfe1e3', ridge: '#c6cacd', registration: { a321: 'N448AN', b738: 'N807NN', b38m: 'N343RY', b788: 'N802AN', b77w: 'N736AT' },
   body(a) {
     const wide = a.K > 1.2;
     if (wide) return americanWide(a);
@@ -289,27 +292,28 @@ const american: Livery = {
   },
 };
 
-/** The same scheme on the 787, whose tail and lettering have other proportions. */
+/** The same scheme on the 787 and the 777, whose tail and lettering have other proportions. */
 function americanWide(a: BodyArt) {
   const f = a.d.fin[0]![0];
   a.area('#e2e4e6', [[f - 0.6, -1.3], [f + 0.8, 0.32], [f + 2.4, 1.75], [f + 3.0, 2.9], [f + 1.2, 2.9], [f + 0.2, 1.3], [f - 1.4, -1.3]]);
   a.area(RED, [[f + 1.5, 1.42], [f + 2.4, 2.4], [f + 8.9, 1.9], [f + 8.4, 1.16]]);
   a.area(RED, [[f - 0.4, -1.05], [f + 0.8, 0.32], [f + 1.4, 0.42], [f + 8.2, 0.46], [f + 7.0, -1.0]]);
-  const s = 8.55, q = 1.42;
+  const long = a.d.id === 'b77w', s = long ? 9.4 : 8.55, q = long ? 1.62 : 1.42;
   a.area('#0a5c9e', [[s + 0.95 * q, 1.52], [s + 1.40 * q, 2.24], [s + 1.90 * q, 2.24], [s + 1.45 * q, 1.52]]);
   a.area(RED, [[s, -0.12], [s + 0.42 * q, 1.18], [s + 1.08 * q, 1.18], [s + 0.70 * q, 0.0]]);
   a.area('#f1f2f3', [[s + 0.5 * q, 1.26], [s + 0.86 * q, 1.46], [s + 1.4 * q, 1.46], [s + 1.08 * q, 1.18]]);
-  a.text('American', { s: s + 2.65, y: -0.02, cap: 1.78, color: '#36495a', weight: 600, width: 12.6 });
-  a.flag(39.9, -0.62, 0.62); a.text(reg(a, american), { s: 40.75, y: -0.60, cap: 0.32, color: '#36495a', weight: 600 });
+  a.text('American', long ? { s: s + 3.05, y: -0.20, cap: 1.98, color: '#36495a', weight: 600, width: 14.4 } : { s: s + 2.65, y: -0.02, cap: 1.78, color: '#36495a', weight: 600, width: 12.6 });
+  const e = long ? 54.4 : 39.9; a.flag(e, -0.62, 0.62); a.text(reg(a, american), { s: e + 0.85, y: -0.60, cap: 0.32, color: '#36495a', weight: 600 });
 }
 
 const UNITED_BLUE = '#0b2f96';
 const united: Livery = {
-  base: '#f5f6f7', shine: 72, engine: '#0a2a8a', tip: '#0b2981', ridge: '#f1f2f4', split: true, registration: { a321: 'N14502', b738: 'N87512', b38m: 'N27366', b39m: 'N27539', b763: 'N643UA' },
+  base: '#f5f6f7', shine: 72, engine: '#0a2a8a', tip: '#0b2981', ridge: '#f1f2f4', split: true, registration: { a321: 'N14502', b738: 'N87512', b38m: 'N27366', b39m: 'N27539', b763: 'N643UA', b77w: 'N2749U' },
   body(a) {
     const { K, L } = a, edge = wave(L, K, [[0.045, -1.6], [0.10, -1.16], [0.22, -0.80], [0.36, -0.86], [0.50, -1.18], [0.60, -1.40], [0.74, -1.12], [0.87, -0.40], [0.955, 0.45], [1, 0.95]]);
     a.below('#a2a8ae', edge); a.stripe('#14246e', edge, 0.085 * K);
-    a.text('UNITED', { s: a.d.paint.doors[0]!.s + 2.15 * K, y: -0.30 * K, cap: 1.36 * K, color: UNITED_BLUE, weight: 700, spacing: 0.3, width: 10.1 * K });
+    const wide = a.d.id === 'b77w'; // the letters are hardly taller than on the 767, although the body is
+    a.text('UNITED', { s: a.d.paint.doors[0]!.s + 2.15 * K, y: wide ? -0.12 : -0.30 * K, cap: wide ? 1.6 : 1.36 * K, color: UNITED_BLUE, weight: 700, spacing: 0.3, width: wide ? 14.4 : 10.1 * K });
     const e = a.d.paint.windows!.to;
     a.text(reg(a, united), { s: e - 2.9 * K, y: 0.76 * K, cap: 0.32 * K, color: '#14246e', weight: 700 }); a.flag(e - 1.0 * K, 0.76 * K, 0.6 * K);
   },
@@ -382,6 +386,51 @@ const southwest: Livery = {
   },
 };
 
+const CATHAY = '#04605e', CATHAY_BAND = '#c3d5d4', CATHAY_WHITE = '#f5f6f4';
+/** The brushwing: a bird's wing drawn with one stroke of a brush. Measured on a photograph of B-KQI, in hundredths of its size from the tip of the beak, backwards and up. */
+const BRUSHWING: readonly Pt[] = [
+  [0, 0], [1.2, 0.6], [7, 1.3], [15, 3.5], [23, 7], [31, 11.8], [36, 17.2], [40.5, 22.8], [44, 27.2], [47.2, 33.2], [49.2, 36], [50.8, 38.7], [52.6, 43.2], [54.1, 46], [55.1, 44.4], [55, 39],
+  [54.5, 35], [52.5, 28], [49.2, 19.2], [44, 10], [38.2, 2], [33, -3.3], [27.5, -7], [35, -12], [43.2, -17.1], [42.8, -19.2], [32, -15.2], [22, -11.6], [12, -7.2], [5, -3.6], [0.8, -1.2],
+];
+/** The gaps between the hairs of the brush: beginning, middle and end of each. */
+const HAIRS: readonly (readonly [Pt, Pt, Pt])[] = [
+  [[32, 11.8], [35.5, 15.5], [38.4, 20.4]], [[34.2, 12.8], [38.8, 19], [42.4, 25.4]], [[36.2, 14], [42, 22.5], [45.8, 30.6]], [[38.2, 15.2], [44.8, 25.5], [48.4, 35]], [[40.2, 16.5], [47, 28.5], [50.1, 37.7]],
+  [[42.3, 17.7], [49.2, 31.5], [51.8, 41.4]], [[44.4, 18.8], [51.3, 34], [53.4, 45]], [[46.5, 19.5], [53.2, 35], [54.7, 45.6]], [[47.8, 16.5], [52.6, 26], [55, 38]],
+];
+/** Draws it with its beak at `s`, `y`; `k` is metres per hundredth. */
+function brushwing(shape: (color: string, pts: readonly Pt[]) => void, s: number, y: number, k: number, ink: string, ground: string) {
+  const at = ([a, b]: Pt): Pt => [s + a * k, y + b * k];
+  shape(ink, BRUSHWING.map(at));
+  for (const [a, b, c] of HAIRS) {
+    // a gap that opens towards the ends of the hairs
+    const line = Array.from({ length: 9 }, (_, i): Pt => { const t = i / 8, p = (1 - t) ** 2, q = 2 * t * (1 - t), r = t * t; return [a[0] * p + b[0] * q + c[0] * r, a[1] * p + b[1] * q + c[1] * r]; });
+    const side = (w: number) => line.map(([x, z], i): Pt => { const n = line[Math.min(8, i + 1)]!, m = line[Math.max(0, i - 1)]!, l = Math.hypot(n[0] - m[0], n[1] - m[1]), g = w * (0.17 + 0.2 * (i / 8)); return [x - ((n[1] - m[1]) / l) * g, z + ((n[0] - m[0]) / l) * g]; });
+    shape(ground, [...side(1), ...side(-1).reverse()].map(at));
+  }
+}
+/** Cathay Pacific's paint since November 2015: white above, a pale grey-green band, and the brushwing on nose and tail. */
+const cathay: Livery = {
+  base: CATHAY_WHITE, shine: 68, engine: CATHAY_BAND, tip: '#d7dbdd', outline: 'rgba(96,104,108,0.75)', registration: { b77w: 'B-KPZ' },
+  body(a) {
+    a.below(CATHAY_BAND, [[0, 0], [a.L, 0]]); a.below('#e9ebe8', [[0, -1.72], [a.L, -1.72]]);
+    brushwing((c, p) => a.area(c, p), 3.72, -0.60, 0.0326, CATHAY, '#eaf0ee');
+    a.text('CATHAY PACIFIC', { s: 8.2, y: 0.84, cap: 0.98, color: '#034f4e', weight: 700, font: '"Palatino Linotype", "Book Antiqua", Palatino, Optima, serif', spacing: 0.04, width: 12.75 });
+    // the house flag and name of Swire, the owner, above the last windows, and the registration below them
+    for (const side of [-1, 1] as const) {
+      const from = 56.35, s = side < 0 ? from : from + 1.55, y = 0.93, h = 0.36, w = 0.62, box = (c: string, p: readonly Pt[]) => a.area(c, p, side);
+      box('#c8102e', [[s, y], [s, y + h], [s + w * 0.5, y + h / 2]]); box('#c8102e', [[s + w, y], [s + w, y + h], [s + w * 0.5, y + h / 2]]); box('#1b2a55', [[s + w * 0.44, y - 0.02], [s + w * 0.56, y - 0.02], [s + w * 0.56, y + h + 0.02], [s + w * 0.44, y + h + 0.02]]);
+      a.text([['S', '#4a4f55'], ['WIRE', '#4a4f55']], { s: side < 0 ? from + 0.78 : from, y: y + 0.03, cap: 0.27, color: '#4a4f55', weight: 400, font: 'Georgia, serif', width: 1.38, side });
+    }
+    a.text(reg(a, cathay), { s: 56.75, y: -0.62, cap: 0.33, color: '#20262b', weight: 600, spacing: 0.08 });
+  },
+  fin(f) {
+    // a little lighter in front, darker towards the rudder
+    const w = f.g.createLinearGradient(f.along(61), 0, f.along(72.5), 0); w.addColorStop(0, '#066a66'); w.addColorStop(0.55, CATHAY); w.addColorStop(1, '#063f47');
+    f.fill(w);
+    brushwing((c, p) => f.shape(c, p), 64.06, 5.52, 0.125, '#f7f8f6', '#05545a');
+  },
+};
+
 const PURPLE = '#2f1258', ORANGE = '#f04a00', FEDEX_FONT = '"Arial Black", Arial, sans-serif';
 const fedex: Livery = {
   base: '#f3f3f4', shine: 72, engine: '#e6e7e9', tip: '#c4c8cc', registration: { b763f: 'N110FE' },
@@ -425,4 +474,4 @@ const ups: Livery = {
   },
 };
 
-export const LIVERIES: Record<LiveryId, Livery> = { american, united, delta, fedex, ups, southwest };
+export const LIVERIES: Record<LiveryId, Livery> = { american, united, delta, fedex, ups, southwest, cathay };

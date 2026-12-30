@@ -1,6 +1,6 @@
 /**
  * Flight numbers, and how they are said on the radio. The numbers are made up, but look like those the airlines use; numbers of flights
- * that had a well-known accident are left out. Aircraft as heavy as the 767 and 787 add "heavy" to their name.
+ * that had a well-known accident are left out. Aircraft as heavy as the 767, 777 and 787 add "heavy" to their name.
  */
 import type { LiveryId, Spec } from './specs';
 
@@ -12,14 +12,14 @@ const LIGHT: Partial<Record<LiveryId, readonly number[]>> = {
 };
 const HEAVY: Record<LiveryId, readonly number[]> = {
   american: [82, 137, 268, 951], united: [57, 934, 119, 886, 76], delta: [42, 284, 173, 466, 98],
-  fedex: [1412, 3607, 1824, 903, 1156, 2238], ups: [1432, 856, 2014, 1188, 766, 2742], southwest: [],
+  fedex: [1412, 3607, 1824, 903, 1156, 2238], ups: [1432, 856, 2014, 1188, 766, 2742], southwest: [], cathay: [872, 883, 841, 806, 885, 811],
 };
 /** Names on the radio. FedEx and UPS use their own names too. */
-const SPOKEN: Record<LiveryId, string> = { american: 'American', united: 'United', delta: 'Delta', fedex: 'FedEx', ups: 'U P S', southwest: 'Southwest' };
-const NAMES: Record<LiveryId, string> = { american: 'American', united: 'United', delta: 'Delta', fedex: 'FedEx', ups: 'UPS', southwest: 'Southwest' };
+const SPOKEN: Record<LiveryId, string> = { american: 'American', united: 'United', delta: 'Delta', fedex: 'FedEx', ups: 'U P S', southwest: 'Southwest', cathay: 'Cathay' };
+const NAMES: Record<LiveryId, string> = { american: 'American', united: 'United', delta: 'Delta', fedex: 'FedEx', ups: 'UPS', southwest: 'Southwest', cathay: 'Cathay' };
 
 /** Weighs more than 136 tonnes at take-off. */
-export const isHeavy = (id: Spec['id']) => id === 'b763' || id === 'b763f' || id === 'b788';
+export const isHeavy = (id: Spec['id']) => id === 'b763' || id === 'b763f' || id === 'b788' || id === 'b77w';
 export const numbersOf = (l: LiveryId, heavy: boolean): readonly number[] => (heavy ? HEAVY[l] : LIGHT[l] ?? HEAVY[l]);
 
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];

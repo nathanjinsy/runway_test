@@ -13,6 +13,7 @@ Decisions so far:
 - **Real airlines and real aircraft only** (decided after the first step 3 pictures): American, United, Delta, FedEx and UPS, each with types it flies today.
 - **Planes use the hangars** (same feedback).
 - **American flies few large planes** (user, after step 3), so its Boeing 787-8 is a rare guest.
+- **More widebodies** (user, 2026-12-30): the Boeing 777, and Cathay Pacific, the flag carrier of Hong Kong.
 - **The black and red dots are PAPI lights** (Nathan). They work like real ones, and landing planes follow them.
 - **The airport is made up** (user, after step 4), so the runway names stay as they are, "09L" in the international way.
 - **Pictures first**: nothing beyond the first pictures is built until they are approved.
@@ -98,9 +99,9 @@ As at a real airport, **the wind decides the direction**, and all three runways 
 
 ## Planes, cameras and controls
 
-- **Planes**: Airbus A321neo, Boeing 737-800, Boeing 787-8, Boeing 767-300ER and 767-300F freighter, in the paint of real airlines. Moving gear, flaps, spoilers, rudder, elevators, fans and lights. My search found no free airliner model with a clear licence and moving gear and flaps. A bought model can replace mine later through the same interface.
+- **Planes**: Airbus A321neo, Boeing 737-800, 737 MAX 7, 8 and 9, Boeing 777-300ER, Boeing 787-8, Boeing 767-300ER and 767-300F freighter, in the paint of real airlines. Moving gear, flaps, spoilers, rudder, elevators, fans and lights. My search found no free airliner model with a clear licence and moving gear and flaps. A bought model can replace mine later through the same interface.
 - **Cameras** (built in step 5): Auto (a director), Map (straight down), Air (free), Tower, Runway, Gate, Follow, Pilot, Window.
-- **Controls** (built in step 5): landing, take-off, hangar, 787, direction of traffic, aircraft to follow, pause/1×/2×/4×, day/sunset/dusk/night, names. A small card shows flight, phase, speed in knots and height in feet. Photo and film (built in step 6): saved in the Downloads folder.
+- **Controls** (built in step 5): landing, take-off, hangar, widebody, direction of traffic, aircraft to follow, pause/1×/2×/4×, day/sunset/dusk/night, names. A small card shows flight, phase, speed in knots and height in feet. Photo and film (built in step 6): saved in the Downloads folder.
 - **Not included**: flying the plane yourself. Sound was left out at first and added as step 8.
 
 ## Technology and performance
@@ -310,7 +311,7 @@ Results of step 3:
 
 Results of step 4:
 
-- **Boeing 787-8** in American's paint, from Boeing's planning document. About 1 aircraft in 30; key B calls it in. Its wings reach over the turning circles, so nobody uses those while it is about. It does not go to the hangars.
+- **Boeing 787-8** in American's paint, from Boeing's planning document. About 1 aircraft in 30; key B calls it in. Its wings reach over the turning circles, so nobody used those while it was about (since 2026-12-30 only the places beside the circles are kept free). It does not go to the hangars.
 - **Jet bridges** swing, stretch and lower themselves to the front door of each type, and draw back before the pushback.
 - **Ground crews** (`src/sim/crew.ts`): every gate and cargo stand has its own vehicles and three people. They come once the aircraft has parked and leave before the tug pushes. Places follow Boeing's servicing drawings: 737 (D6-58325-7), 767 and 767 freighter (D6-58328), 787 (D6-58333), all from [Boeing's airport planning page](https://www.boeing.com/commercial/airports/plan-manuals). The A321neo is arranged like the 737; Airbus's own document was not consulted.
 - Simplified: one baggage or container train per aircraft, no water, toilet or cleaning vehicles, and the 787 and 767 use no belt loader at the small rear door on the left.
@@ -428,6 +429,33 @@ Ground crew station (2026-12-29), asked for by the user:
 - Checks of scenarios and station together: all 94 tests, every button and key in Chrome, no gaps in the sound. Picture speed with the charger connected: 39 to 60 fps in ordinary traffic, 35 to 50 fps in the rush hour.
 - Two airports open at once need more memory than this PC can give when other programs are open; Windows then ends one of the pages. One is no problem.
 - Pictures: `review/crew`, `review/scenarios`.
+
+One engine pushes on one side only (2026-12-30), pointed out by the user:
+
+- **Until now** an aircraft with a dead engine flew on as if on rails; only the rudder and a slight lean showed that something was wrong.
+- **Now the nose swings towards the dead engine**, about 5 degrees within 2.5 seconds, the wing on that side tends to drop, and the aircraft drifts about 7 m to that side. After about a second the pilots react: rudder towards the good engine, a lean of 2 to 3 degrees to the same side, and back to the middle.
+- Worked out in `src/sim/plane.ts` from about the figures of a 737: thrust, its distance from the middle, the fin, and how hard the aircraft is to turn. More thrust or less speed needs more rudder, so the rudder follows the engine on the whole way back. Nobody at the controls would mean 10 degrees aside, more than 45 degrees of lean, and a turn away from the runway.
+- `tests/engine.test.ts` measures six or more bird strikes from outside, with the left and the right engine and in both directions: the swing, the drift, straight flight afterwards, and a landing on the middle of the runway.
+- The film with sound still shows the bird strike as it was before; the first film has none.
+
+More widebodies: the 777 and Cathay Pacific (2026-12-30), asked for by the user:
+
+- **Boeing 777-300ER**, 73.86 m long with a span of 64.80 m, the largest aircraft here. Measured from Boeing's airport planning document D6-58329-2, revision G (December 2024); the outlines of body, wing and tail were traced on its drawing. Six wheels on each main leg, which hang with the front ones up, so the rear ones touch the runway first; engines 3.96 m wide with 22 blades; swept-back wing tips.
+- **The tail** ends in an upright edge like a blade, and the exhaust of the small engine (APU) is a rounded notch in its left side only, as on the photographs. The right side is closed.
+- **Who flies it**: Cathay Pacific, which flies it to Los Angeles and San Francisco; United; and now and then American. Delta retired its last 777 in 2020.
+- **Cathay Pacific** in its paint of 2015: white above, a pale grey-green band, the brushwing on nose and tail, and the house flag of Swire. Six flight numbers, "Cathay ... heavy" on the radio, 24 new recordings, 1,243 in all. A Cathay 777 stands at a gate when the page opens.
+- **More widebodies at once.** Until now only one 787 could be at the airport, and nobody used the turning circles meanwhile. Now a 777 or 787 keeps only the places beside a circle free while it passes, as a controller would do. In twelve simulated hours two or more were here for a third of the time, and the circles were used about as often as before.
+- **Wider corners.** The wheels of a 777 cut corners so much that they ran up to 4.7 m over the grass in the tightest ones. The insides of ten corners are paved a little wider now, as at real airports. The sketch does not show this.
+- The button "787" is called "Widebody" now (key `B`): Cathay Pacific's 777, American's 787, United's 777 and American's 777 in turn, first those that are not here.
+- Corrected on the way: the topmost 40 cm of the 787's fin were missing.
+- `tests/b777.test.ts` compares the model with Boeing's figures and checks the notch, the calls and, in five simulated hours, that the wheels stay on the pavement in every corner.
+- Both films keep the aircraft they were made with.
+- Photographs used for measuring only, from Wikimedia Commons: Cathay Pacific B-KQU, B-KQI, B-KQL, B-KPP, B-KPZ and B-KPW, United N2749U, American N736AT.
+- **No tail strike**: the tail of a 777 reaches far back, so at take-off the nose goes on up only when the wheels are clear of the runway. The smallest gap is 44 cm; it was 23.
+- **In numbers**, 24 simulated hours in each direction, before and after: widebodies were 10 to 20 % of all passenger landings, now about 31 % (traffic to the left). A Cathay 777 lands about once an hour; `B` calls one.
+- Aircraft too large for the hangars no longer use up their turns there, so the hangars stay nearly as busy as before.
+- Checks: all 111 tests, every button and key in Chrome, no gaps in the sound, 36 to 51 fps by day. The start takes about one second longer, because three more aircraft are painted.
+- Pictures: `review/gallery/cathay-landing.jpg`, `review/gallery/cathay-gate.jpg`.
 
 Film with sound (2026-12-29), asked for by the user:
 

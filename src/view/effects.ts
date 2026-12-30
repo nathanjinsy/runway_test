@@ -45,7 +45,7 @@ export class Effects {
           this.smoke.puff('spray', x, 0.1, z, c * carry - s * r(2.6), 1.4 + Math.random() * 2.4 * much, s * carry + c * r(2.6), 0.35, 1.6 + 2.6 * much, 0.55 + Math.random() * 0.5, 0.20 * much * k!);
         }
         // reversed thrust blows it forwards
-        if (p.reverse > 0.5) for (const side of [-1, 1]) for (let i = some(dt * 30); i > 0; i--) { const [x, z] = at(p.spec.wheelbase * 0.3 + r(2), side * (p.spec.small ? 5.75 : 7.9) * K + r(1.5)); this.smoke.puff('spray', x, 0.2, z, c * (v + 7 + r(4)) - s * r(3), 1.2 + Math.random() * 1.6, s * (v + 7 + r(4)) + c * r(3), 0.8, 4.2, 0.9 + Math.random() * 0.5, 0.17 * much); }
+        if (p.reverse > 0.5) for (const side of [-1, 1]) for (let i = some(dt * 30); i > 0; i--) { const [x, z] = at(p.spec.wheelbase * 0.3 + r(2), side * d.engine.z * K + r(1.5)); this.smoke.puff('spray', x, 0.2, z, c * (v + 7 + r(4)) - s * r(3), 1.2 + Math.random() * 1.6, s * (v + 7 + r(4)) + c * r(3), 0.8, 4.2, 0.9 + Math.random() * 0.5, 0.17 * much); }
       }
       // an engine that birds have flown into: bangs with flames behind it, then soot for a while
       if (p.failed && this.sim.scenario?.star === p && dt > 0) {

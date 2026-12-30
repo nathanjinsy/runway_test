@@ -32,6 +32,16 @@ const FLARE_HEIGHT = 9, SINK = 0.9, G = 9.81;
 const LEVEL_OFF_FROM = 170;
 /** Below this height of the eyes the pilot looks at the runway instead of the PAPI. */
 const LIGHTS_UNTIL = 60;
+/**
+ * Flying with one engine. Its thrust sits beside the middle and swings the nose towards the dead one; the fin works against that like a
+ * weathercock. From about the figures of a 737 just after take-off: 100 kN of thrust 4.8 m from the middle, 3.3 million kg m2 to turn, and
+ * a fin that would stop the nose 13 degrees aside. All in radians and seconds: turning by thrust, by the fin, and what slows it down.
+ */
+const PULL = 0.148, FIN = 0.66, DAMPING = 0.9;
+/** Rudder that holds against full thrust. It also pushes the whole aircraft sideways, so many m/s2; a lean of 2.6 degrees makes up for it. */
+const HOLD = 0.6, SIDE_PUSH = 0.445;
+/** Seconds until the pilots react to the failure, and until they have the aircraft in hand. */
+const REACT = 1.1, IN_HAND = 2.1;
 /** How much steeper than the present angle the pilot flies, in degrees, by number of white lamps seen. */
 const CORRECTION = [-2, -1, 0, 1, 1.7] as const;
 
@@ -81,6 +91,10 @@ export class Plane implements PlaneState {
   returning = false;
   /** The fire crew has looked at the aircraft, and it may leave the runway. */
   inspected = false;
+  /** With one engine: how far the nose points aside from the way the aircraft flies, and how fast that way turns off the route. Right is positive. */
+  slip = 0; private yawRate = 0; private course = 0;
+  /** Metres beside the route, the extra lean, the rudder against the pull, and seconds since the engine failed. */
+  aside = 0; private tilt = 0; private leant = 0; private hold = 0; private since = 0;
   private pilot = { read: 2, seen: 2, since: 0, hold: 0, angle: GLIDE };
   private pitchRate = 0; private squatRate = 0; private liftRate = 0;
   private push: { track: Track; s: number } | null = null;
@@ -116,10 +130,15 @@ export class Plane implements PlaneState {
   startPush(dir: Dir, track: Track) { this.dir = dir; this.push = { track, s: 0 }; this.waited = 0; this.enter('pushback'); }
   startTaxi(route: Route, startS: number) { this.route = route; this.s = startS; this.nextStop = 0; }
 
-  get noseWheel() { return { x: this.x + Math.cos(this.heading) * this.spec.wheelbase, z: this.z + Math.sin(this.heading) * this.spec.wheelbase }; }
+  get noseWheel() { const h = this.heading - this.slip; return { x: this.x + Math.cos(h) * this.spec.wheelbase, z: this.z + Math.sin(h) * this.spec.wheelbase }; }
 
   /** Turns the present flight into a circuit that ends with a landing. The route begins at the nose wheel. */
-  startCircuit(route: Route) { this.route = route; this.s = 0; this.nextStop = 0; this.whites = null; this.nudge = 0; this.gusts = []; this.returning = true; this.inspected = false; }
+  startCircuit(route: Route) { this.route = route; this.s = 0; this.nextStop = 0; this.whites = null; this.nudge = 0; this.gusts = []; this.returning = true; this.inspected = false; this.aside = 0; }
+
+  /** An engine fails. */
+  fail(side: -1 | 1) { this.failed = side; this.slip = this.yawRate = this.course = this.aside = this.tilt = this.leant = this.hold = this.since = 0; }
+  /** From 0 to 1: how far the pilots have the aircraft in hand after that. */
+  private get hands() { return clamp((this.since - REACT) / (IN_HAND - REACT), 0, 1); }
 
   /** Seconds until the wheels cross the landing threshold. */
   get eta() { return this.route ? (this.route.thresholdS - (this.s - this.spec.wheelbase)) / Math.max(this.v, 1) : 0; }
@@ -127,6 +146,7 @@ export class Plane implements PlaneState {
   step(dt: number) {
     this.phaseTime += dt;
     const wasStill = this.v < 0.05;
+    if (this.failed) this.uneven(dt);
     switch (this.phase) {
       case 'approach': case 'flare': this.approach(dt); break;
       case 'rollout': this.rollout(dt); break;
@@ -144,11 +164,32 @@ export class Plane implements PlaneState {
   private advance(dt: number) {
     const t = this.route!.track, wb = this.spec.wheelbase;
     this.s += this.v * dt;
-    const nx = t.px(this.s), nz = t.pz(this.s);
+    const h = this.aside && t.heading(this.s), nx = t.px(this.s) - Math.sin(h) * this.aside, nz = t.pz(this.s) + Math.cos(h) * this.aside;
     const dx = nx - this.x, dz = nz - this.z, l = Math.hypot(dx, dz) || 1;
     this.x = nx - (dx / l) * wb; this.z = nz - (dz / l) * wb;
-    this.heading = Math.atan2(dz, dx);
+    this.heading = Math.atan2(dz, dx); if (this.slip) this.heading = wrapAngle(this.heading + this.slip);
     this.steer = toward(this.steer, this.airborne ? 0 : clamp(wrapAngle(t.heading(this.s) - this.heading), -1.2, 1.2), dt * 0.9);
+  }
+
+  /**
+   * One engine pushes on one side only. The nose swings towards the dead engine, the wing on that side drops, and the aircraft drifts
+   * after its nose, until the pilots hold against it with the rudder, lean a little towards the good engine and steer back.
+   */
+  private uneven(dt: number) {
+    this.since += dt;
+    if (!this.airborne) {
+      // the wheels keep it straight
+      const k = Math.exp(-dt / 0.6); this.slip *= k; this.aside *= k; this.tilt *= k; this.hold = toward(this.hold, 0, dt * 0.7); this.yawRate = this.course = 0;
+      return;
+    }
+    const air = (this.v / (this.spec.rotate + 5)) ** 2, thrust = this.failed * this.engine * (1 - Math.exp(-this.since / 0.6)), { hands } = this;
+    this.hold = toward(this.hold, hands * clamp((-HOLD * thrust) / air - 0.5 * this.yawRate, -1, 1), dt * 0.7);
+    const rudder = (this.hold / HOLD) * air, turn = (G * Math.tan(this.tilt) - rudder * SIDE_PUSH + 6.8 * this.slip) / this.v;
+    this.yawRate += (PULL * (thrust + rudder) - FIN * air * this.slip - DAMPING * this.yawRate) * dt;
+    this.slip += (this.yawRate - turn) * dt;
+    this.course += turn * dt; this.aside += this.v * this.course * dt;
+    const back = clamp(-(0.36 * this.v * this.course + 0.0324 * this.aside) / G, -7 * DEG, 7 * DEG);
+    this.tilt += (0.9 * this.slip + hands * 1.6 * (2.6 * DEG * rudder + back - this.tilt)) * dt;
   }
 
   private accelerate(want: number, low: number, high: number, jerk: number, dt: number) {
@@ -295,7 +336,8 @@ export class Plane implements PlaneState {
       // with one engine there is thrust for a gentle climb only
       const goal = this.phase === 'climb' ? s.rotate + (this.failed ? 5 : 13) : s.approach + 8;
       this.accelerate((goal - this.v) * 0.12, -0.5, this.failed ? 0.5 : 1.5, 0.8, dt);
-      this.pitchTo(this.failed ? 10.8 : 15, 2.2, dt);
+      // a very long tail would come close to the runway, so there the nose goes on up only when the wheels are well clear
+      this.pitchTo(this.failed ? 10.8 : 15, s.length > 85 && this.phase === 'climb' && this.y < 7 ? 0.5 : 2.2, dt);
       const path = Math.max(0, this.pitch - 6.5 * DEG);
       this.climbRate += (this.v * Math.tan(path) - this.climbRate) * Math.min(1, dt / (this.phase === 'climb' ? 1.6 : 2.4));
       this.y += this.climbRate * dt;
@@ -352,10 +394,11 @@ export class Plane implements PlaneState {
     const air = this.airborne ? Math.min(1, this.y / 40) : 0, q = this.id * 1.7, c = this.phaseTime;
     const sway = air * (0.9 * Math.sin(c * 0.71 + q) + 0.6 * Math.sin(c * 1.23 + 2 * q)) * DEG;
     const lean = this.airborne ? 0 : clamp(this.v * this.v * Math.tan(this.steer) / this.spec.wheelbase, -1.5, 1.5) * -0.5 * DEG;
-    const roll = sway + lean + this.bank() - air * this.failed * 2.6 * DEG; // and a little towards the engine that still runs
-    this.aileron = air * clamp((roll - this.roll) * 40, -1, 1);
-    this.roll += (roll - this.roll) * Math.min(1, dt * 2);
+    const roll = sway + lean + this.bank(), level = this.roll - this.leant;
+    // with one engine the ailerons also work against the wing that drops
+    this.aileron = air * clamp((roll - level) * 40 - this.slip * this.hands * 9, -1, 1);
+    this.leant = this.tilt; this.roll = level + (roll - level) * Math.min(1, dt * 2) + this.tilt;
     this.elevator = toward(this.elevator, this.airborne || p === 'take-off' || p === 'rollout' ? clamp(this.pitchRate / (2.4 * DEG), -1, 1) * 0.7 + (p === 'flare' ? 0.25 : 0) : 0, dt * 1.5);
-    this.rudder = toward(this.rudder, air * (0.2 * Math.sin(c * 0.9 + q) * (this.failed ? 0.4 : 1) - 0.6 * this.failed), dt * 1.5); // one engine pushes the nose aside, and the rudder holds against it
+    this.rudder = toward(this.rudder, air * 0.2 * Math.sin(c * 0.9 + q) * (this.failed ? 0.4 : 1) + this.hold, dt * 1.5);
   }
 }

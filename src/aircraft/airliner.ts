@@ -204,6 +204,7 @@ export function createAirliner(type: TypeId, livery: LiveryId): Aircraft {
 
   const apply = (level: Detail = detail) => {
     const p = pose, lift = legLift(), up = 1 - p.gear, doors = Math.min(1, Math.max(0, Math.min(p.gear, up) * 7));
+    const tilt = d.gear.tilt ?? -0.2, hang = Math.min(1, Math.max(0, lift / (0.6 * d.gear.travel)));
     const sweep = Math.tan(rad(d.wing.sweep)), bend = rad(-0.5 + (d.wing.flex + 0.5) * p.lift);
     body.position.y = lift;
     for (const [name, o] of levels[level]!.list) {
@@ -222,8 +223,9 @@ export function createAirliner(type: TypeId, livery: LiveryId): Aircraft {
         case 'gear': o.visible = p.gear > 0.02; o.rotation.set(side * up * 1.5, 0, side === 0 ? up * 1.75 : 0); break;
         case 'steer': o.rotation.y = p.steer; break;
         // the wheels stay on the ground while the body sinks onto the legs
-        case 'strut': o.position.y = side === 0 ? -0.2 * p.noseUp - lift * (1 - p.noseUp) : -lift; break;
-        case 'bogie': o.rotation.z = -0.2 * Math.min(1, Math.max(0, lift / (0.6 * d.gear.travel))); break;
+        case 'strut': o.position.y = side === 0 ? -0.2 * p.noseUp - lift * (1 - p.noseUp) : hang * Math.abs(tilt) * d.gear.bogie / 2 - lift; break;
+        // the wheels of one leg hang askew in the air, and the lowest of them touch the ground first
+        case 'bogie': o.rotation.z = tilt * hang; break;
         case 'roll': o.rotation.z = -roll / (which === 'nose' ? d.gear.noseRadius : d.gear.radius); break;
         case 'door': o.rotation.x = side * doors * 1.35; break;
         case 'flush': o.visible = p.gear < 0.3; break;

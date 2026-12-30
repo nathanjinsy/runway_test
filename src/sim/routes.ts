@@ -80,7 +80,7 @@ export function standHeading(s: Stand): number {
 }
 /** Where the nose wheel stops. */
 export const standPoint = (s: Stand): P2 => (s.way ? [s.way[s.way.length - 1]![0], s.way[s.way.length - 1]![1]] : [s.x, s.stopZ]);
-/** The small hangar takes the smaller types only; the 787 is too tall and wide for both. */
+/** The small hangar takes the smaller types only; the 777 and 787 are too tall and wide for both. */
 export const fits = (s: Stand, spec: Spec) => s.kind !== 'hangar' || spec.small || (s.id === 'H1' && !spec.wide);
 
 /** From the runway to the point where the route joins the apron taxi lane. */
@@ -233,6 +233,22 @@ function claimStretch(route: Pick<Route, 'entries' | 'stops'>, from: number, las
   for (const s of route.stops) if (s.first >= from) s.first++;
 }
 
+/**
+ * The wings of a 777 or 787 reach over the edge of the turning circles. So beside a circle such an aircraft needs a second block, too:
+ * on the taxi lane Q1 or Q2, which belongs to whoever is going round the circle, and on taxiway A O1 or O2, which belongs to whoever is on
+ * it, because the tail of an aircraft that waits there comes close to the taxiway.
+ */
+export const ROUND: Readonly<Record<string, string>> = { L1: 'Q1', L3: 'Q2' };
+const ON: Readonly<Record<string, string>> = { AM: 'O1', M: 'O1', N: 'O2' };
+function besideCircles(route: Pick<Route, 'entries' | 'stops'>, spec: Spec, pad: PadId | null, waitS = 0) {
+  const { entries, stops } = route, insert = (i: number, ...more: Entry[]) => { entries.splice(i, 0, ...more); for (const s of stops) if (s.first >= i) s.first += more.length; };
+  if (spec.wide) for (let i = entries.length - 1; i >= 0; i--) { const e = entries[i]!, block = ROUND[e.block] ?? ON[e.block]; if (block) insert(i + 1, { ...e, block }); }
+  if (!pad) return;
+  // asked for together with the piece of the lane beside the circle; the first is given back at the waiting place, the second on leaving
+  const i = entries.findIndex((e) => e.block === pad), { a } = entries[i - 1]!;
+  insert(i, { block: `Q${pad[1]}`, a, b: waitS - tailLength(spec) - 8 }, { block: `O${pad[1]}`, a, b: entries[i]!.b });
+}
+
 const firstS = (t: Track, from: number, test: (x: number, z: number) => boolean): number => {
   for (let s = from; s < t.length; s++) if (test(t.px(s), t.pz(s))) return s;
   return t.length;
@@ -267,6 +283,7 @@ export function arrivalRoute(way: ArrivalWay, spec: Spec, stand: Stand | null, p
     const at = (x: number) => FAR + dir * x;
     const parts = divide(track, at(-dir * 1399), endS!, spec, waitS);
     if (stand?.way && dir === -1) claimStretch(parts, parts.entries.findIndex((e) => e.block === 'LL') + 1, 'HG');
+    besideCircles(parts, spec, pad, waitS);
     const haltX = ARRIVALS[way].haltX;
     if (haltX !== undefined) {
       // cargo aircraft come the other way on the short piece of taxiway A behind W1, so all of it is asked for at once
@@ -313,7 +330,7 @@ export function pushbackPath(stand: Stand, dir: Dir, spec: Spec): { points: P2[]
 export type OutRoute = Route & { /** Nose wheel position after pushback. */ startS: number };
 /** Everything from the end of pushback onwards; `corners` lead on from there. */
 function outward(from: Stand, dir: Dir, spec: Spec, corners: readonly Corner[], runway: RunwayId, finish: (t: Track) => Pick<Route, 'lineupS' | 'endS'> & { last: number; pauseS?: number }, slow?: Stand): OutRoute {
-  const { endX, z } = pushbackPath(from, dir, spec), lead = 80;
+  const { endX, z } = pushbackPath(from, dir, spec), lead = Math.max(80, Math.ceil(spec.length) + 4); // longer than the aircraft, whose tail is still behind
   const points = roundedPath([[endX + dir * lead, z], ...corners], 1);
   const total = points.reduce((l, p, i) => (i ? l + Math.hypot(p[0] - points[i - 1]![0], p[1] - points[i - 1]![1]) : 0), 0);
   const slowFrom = slow ? total - (slow.pause ? slow.pause - 6 : 45) : Infinity;
@@ -321,6 +338,7 @@ function outward(from: Stand, dir: Dir, spec: Spec, corners: readonly Corner[], 
   const route: OutRoute = { track, runway, dir, ...divide(track, lead - spec.length, last, spec), thresholdS: 0, aimS: 0, papiS: 0, exitS: 0, ...end, startS };
   route.stops = route.stops.filter((s) => s.s > startS);
   if (from.way && dir === -1) claimStretch(route, 0, 'LL');
+  besideCircles(route, spec, null);
   return route;
 }
 

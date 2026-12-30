@@ -18,6 +18,8 @@ A living 3D airport in the browser, built from a drawing by Nathan. Aircraft of 
 | Bird strike just after take-off | Back on the ground, the fire crew looks at the engine |
 | ![A row of white vans in front of the ground crew station, with the tower behind it](review/crew/station.jpg) | ![A blue Southwest 737 touches down with smoke at its wheels](review/gallery/max-7.jpg) |
 | The ground crew station below the tower | A Boeing 737 MAX 7 of Southwest touches down |
+| ![A white and pale green Cathay Pacific 777 just above the runway, the rear wheels of its six-wheel legs lowest](review/gallery/cathay-landing.jpg) | ![The Cathay Pacific 777 at gate 3 with a jet bridge, a fuel truck and a container loader](review/gallery/cathay-gate.jpg) |
+| Cathay Pacific's Boeing 777-300ER, the longest aircraft here, a moment before touchdown | At the gate, with fuel truck and container loader |
 
 ## Start it
 
@@ -35,7 +37,7 @@ npm install
 npm start
 ```
 
-`git clone` and `npm install` are needed only the first time. The airport opens in the browser and is alive after about five seconds; the very first start takes a little longer. Keep the window with `npm start` open while you watch. It needs no internet connection.
+`git clone` and `npm install` are needed only the first time. The airport opens in the browser and is alive after five to ten seconds; the very first start takes a little longer. Keep the window with `npm start` open while you watch. It needs no internet connection.
 
 If the graphics driver of the PC is reset while you watch, the airport starts again by itself. Sometimes the browser allows 3D again only after two minutes; the start screen then says so. If this happens often, a newer graphics driver may help.
 
@@ -51,7 +53,8 @@ The camera finds good views by itself. Move the mouse to see the control bar. Cl
 | Turn and zoom the camera | Drag, mouse wheel |
 | Sit in the cockpit of the next landing | `L` |
 | Fly a little higher or lower there, and watch the PAPI lights | `↑` `↓` |
-| Call a landing, a take-off, a visit to the hangar, the Boeing 787 | `A` `D` `H` `B` |
+| Call a landing, a take-off, a visit to the hangar | `A` `D` `H` |
+| Call a widebody: Cathay Pacific's 777, American's 787, United's 777 and American's 777 in turn | `B` |
 | Call a 737 MAX: the 7, the 8 and the 9 in turn | `X` |
 | Scenario: a go-around, a bird strike, or the rush hour | `E` |
 | Turn the wind, and with it the direction of all traffic | `W` |
@@ -64,13 +67,13 @@ The camera finds good views by itself. Move the mouse to see the control bar. Cl
 
 ## What is real
 
-- **Aircraft**: Airbus A321neo and Boeing 737-800, 737 MAX 7, 8 and 9, 767 and 787-8 of American, United, Delta, Southwest, FedEx and UPS, each with types it really has. The 737 MAX 7 is brand new: Southwest received the first one, N7203U, on 15 December 2026 and starts flying it in 2027.
+- **Aircraft**: Airbus A321neo and Boeing 737-800, 737 MAX 7, 8 and 9, 767, 777-300ER and 787-8 of American, United, Delta, Southwest, Cathay Pacific, FedEx and UPS, each with types it really has. Cathay Pacific, the flag carrier of Hong Kong, flies the 777-300ER to Los Angeles and San Francisco. The 737 MAX 7 is brand new: Southwest received the first one, N7203U, on 15 December 2026 and starts flying it in 2027.
 - **Lights**: the PAPI lights beside the runways show white and red as in real life, and landing aircraft follow them. Stop bars, taxiway and approach lights work too.
 - **Rules**: only one aircraft at a time on a runway, and aircraft wait at the hold lines. The wind decides which way everybody lands and takes off.
-- **Radio**: tower, ground and pilots talk as in the United States, and everything they say is what the aircraft really do. The large 767 and 787 are called "heavy". The words are shown on the screen.
+- **Radio**: tower, ground and pilots talk as in the United States, and everything they say is what the aircraft really do. The large 767, 777 and 787 are called "heavy". The words are shown on the screen.
 - **Sound**: each engine type has its own whine, from its real fan speed and number of blades. In the cockpit you hear the heights called out before landing, and "V1" and "Rotate" before take-off.
 - **On the ground**: tugs, fuel trucks, baggage belts, loaders and jet bridges come and go in the right order. The teams come from the ground crew station below the tower: a van takes them to the stand before the aircraft arrives, and back when it has left.
-- **Emergencies**: after a bird strike the pilots call "Mayday", fly a circuit at 1,500 feet with one engine and land on the runway nearest the terminal. Three yellow-green fire trucks wait beside it, look at the engine, and check the runway on their way home. Whoever has to go around flies a circuit too and lands at the second try.
+- **Emergencies**: after a bird strike only one engine pushes, so the nose swings towards the dead one until the pilots hold against it with the rudder. They call "Mayday", fly a circuit at 1,500 feet with one engine and land on the runway nearest the terminal. Three yellow-green fire trucks wait beside it, look at the engine, and check the runway on their way home. Whoever has to go around flies a circuit too and lands at the second try.
 
 The airport itself, the flight numbers and the voices are made up.
 
@@ -90,7 +93,7 @@ The airport itself, the flight numbers and the voices are made up.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs all 102 tests, in about three minutes |
+| `npm test` | Runs all 111 tests, in three to four minutes |
 | `npm run dev` | For changing the code: the page follows every change |
 | `npm run check:live -- controls` | Presses every button in a real browser. Also: `studio`, `cameras`, `speed` |
 | `npm run check:sound` | Writes what can be heard in several scenes to sound files, and draws them |

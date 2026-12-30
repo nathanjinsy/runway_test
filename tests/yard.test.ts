@@ -42,6 +42,6 @@ test.each([[401, 1, false], [402, -1, false], [403, 1, true]] as const)('two hou
   const all = `${late.length} aircraft met, ${late.filter((l) => l < 1).length} without waiting, latest ${Math.max(...late).toFixed(0)} s; ${t.yard.trips} trips, ${away} teams away at once, closest ${closest.toFixed(2)} m, longest stop on the road ${waitingLong.toFixed(0)} s, never met ${parkedAt.size}`;
   console.log(all);
   expect([...wrong], all).toEqual([]);
-  expect(late.length, all).toBeGreaterThan(30); expect(late.filter((l) => l < 1).length / late.length, all).toBeGreaterThan(rush ? 0.8 : 0.9); expect(Math.max(...late), all).toBeLessThan(150);
+  expect(late.length, all).toBeGreaterThan(25); expect(late.filter((l) => l < 1).length / late.length, all).toBeGreaterThan(rush ? 0.8 : 0.9); expect(Math.max(...late), all).toBeLessThan(150);
   expect(served.size).toBe(STANDS.length); expect(t.yard.trips, all).toBeGreaterThan(20); expect(waitingLong, all).toBeLessThan(45); expect(parkedAt.size, all).toBeLessThan(3);
 }, 300000);

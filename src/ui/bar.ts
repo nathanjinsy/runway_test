@@ -3,7 +3,7 @@ import type { TimeName } from '../world/atmosphere';
 import type { Dir } from '../sim/routes';
 
 /** The control bar. It only reports what was pressed and shows the state it is told; main.ts does the work. */
-export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind has turned, but traffic has not yet. */ turning: boolean; rate: number; paused: boolean; names: boolean; sound: boolean; /** The browser still waits for a click. */ soundWaits: boolean; radio: boolean; wantHangar: boolean; wantMax: boolean; wantWide: boolean; wideHere: boolean; /** A special event is running, or being set up. */ scenario: boolean; setting: boolean }
+export interface BarState { mode: Mode; time: TimeName; dir: Dir; /** The wind has turned, but traffic has not yet. */ turning: boolean; rate: number; paused: boolean; names: boolean; sound: boolean; /** The browser still waits for a click. */ soundWaits: boolean; radio: boolean; wantHangar: boolean; wantMax: boolean; wantWide: boolean; /** A special event is running, or being set up. */ scenario: boolean; setting: boolean }
 export interface BarActions {
   mode(m: Mode): void; step(way: 1 | -1): void; time(t: TimeName): void; wind(d: Dir): void; rate(r: number): void; names(): void; sound(): void; radio(): void;
   arrival(): void; departure(): void; hangar(): void; wide(): void; max(): void; scenario(): void;
@@ -71,7 +71,7 @@ export class Bar {
     const speed = (label: string, r: number, tip: string, key = 'T') => press(button(label, tip, key, () => on.rate(r)), (s) => (r === 0 ? s.paused : !s.paused && s.rate === r));
     row(
       group('Call', button('Landing', 'Another aircraft comes in to land', 'A', on.arrival, 'arrival'), button('Take-off', 'The next aircraft leaves its gate', 'D', on.departure, 'departure'),
-        press(button('Hangar', 'The next aircraft that can goes to a hangar', 'H', on.hangar, 'hangar'), () => false, (s) => s.wantHangar), press(button('MAX', 'A Boeing 737 MAX: the 7, the 8 and the 9 in turn', 'X', on.max), () => false, (s) => s.wantMax), press(button('787', 'American’s Boeing 787, a rare guest', 'B', on.wide), (s) => s.wideHere, (s) => s.wantWide)),
+        press(button('Hangar', 'The next aircraft that can goes to a hangar', 'H', on.hangar, 'hangar'), () => false, (s) => s.wantHangar), press(button('MAX', 'A Boeing 737 MAX: the 7, the 8 and the 9 in turn', 'X', on.max), () => false, (s) => s.wantMax), press(button('Widebody', 'A large long-haul aircraft: Cathay Pacific’s 777, American’s 787, United’s 777 and American’s 777 in turn', 'B', on.wide), () => false, (s) => s.wantWide)),
       group('Scenario', press(button('Scenario', 'A go-around, a bird strike, or the rush hour', 'E', on.scenario, 'scenario'), (s) => s.scenario && !s.setting, (s) => s.setting)),
       group('Traffic runs', press(button('To the left', 'The wind turns, and traffic runs from right to left', 'W', () => on.wind(-1), 'left', 'plain'), (s) => s.dir === -1, (s) => s.turning && s.dir === 1), press(button('To the right', 'The wind turns, and traffic runs from left to right', 'W', () => on.wind(1), 'right', 'plain'), (s) => s.dir === 1, (s) => s.turning && s.dir === -1)),
       group('Light', ...TIMES.map(([t, label]) => press(button(label, `${label} light`, 'S', () => on.time(t), t), (s) => s.time === t))),

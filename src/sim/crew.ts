@@ -1,7 +1,7 @@
 /**
  * Ground crews. Every gate and cargo stand has its own vehicles and people. They wait beside the stand, come to the
  * aircraft once it has parked, and drive back before it leaves. Where each vehicle stands follows Boeing's servicing
- * drawings (documents D6-58325-7 for the 737, D6-58328 for the 767, D6-58333 for the 787).
+ * drawings (documents D6-58325-7 for the 737, D6-58328 for the 767, D6-58329-2 for the 777, D6-58333 for the 787).
  *
  * Places are metres from the stand's centre line: `dx` to the right of the aircraft, which always faces north.
  */
@@ -107,7 +107,7 @@ export class Crew {
       need(w.containers, () => { come('front', 1, row.front, at(w.front[0]), w.half, w.front[1], 5, 5); come('rear', 1, row.rear, at(w.rear[0]), w.half, w.rear[1], 7, 5); });
       need(true, () => refuel(1, row.fuel));
     } else {
-      need(true, () => { come('galley', 1, -664, at(w.door[0]), w.door[2], w.door[1], 14, 1); });
+      need(true, () => { come('galley', 1, -664, at(w.door[0]), w.galley ?? w.door[2], w.door[1], 14, 1); });
       need(!w.containers, () => { come('belt front', 1, -658.5, at(w.front[0]), w.half, w.front[1], 5, 13); come('belt rear', 1, -618, at(w.rear[0]), w.half, w.rear[1], 5, 4); this.bags(at(w.rear[0]) + 3.6, line); });
       need(w.containers, () => { come('front', 1, row.front, at(w.front[0]), w.half, w.front[1], 6, 4); come('rear', 1, row.rear, at(w.rear[0]), w.half, w.rear[1], 5, 13); this.boxes(at(w.rear[0]), line, (BODY.loader[0] + BODY.loader[1] + w.half + 0.12) * K + 2.2); });
       need(w.fuel[2] === 1, () => refuel(1, row.fuel));
@@ -116,7 +116,8 @@ export class Crew {
     need(true, () => {
       const r = at(w.rear[0]), f = at(w.front[0]);
       if (cargo) { beside('one', -632.5, row.rear, r, 3.2, 13.2, 9); beside('two', -662.2, row.front, f, 3.2, 13.2, 9); }
-      else if (w.containers) { beside('one', -613.2, row.rear, r, -3.2, 13.2, 9, 15); beside('two', -648.5, row.front, f, 3.5, 13.2, 9); }
+      // on the 777 the rear door is so far back that the loader drives there at an angle, and needs more room
+      else if (w.containers) { beside('one', -613.2, row.rear, r, r - row.rear > 8 ? -4.5 : -3.2, 13.2, 9, 15); beside('two', -648.5, row.front, f, 3.5, 13.2, 9); }
       else { beside('one', -615.2, -618, r, 2.05, 15.6, 8, 14); beside('two', -655.6, -658.5, f, 2.2, 14.8, 8); }
       walk('three', [[-25, cargo ? -688.5 : -694], [-9, stand.stopZ - 14, 4], [-6.4, tip + 1.5]], 2, cargo ? 16 : 2);
     });

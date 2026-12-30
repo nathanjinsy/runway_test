@@ -10,6 +10,8 @@ import { launchEdge } from './lib/edge.mjs';
  * Each moment: the traffic to simulate, which aircraft to wait for (`find`), seconds to wait after that, and the camera.
  * `cam` is [ahead, up, right] of the aircraft in metres and `look` the point to look at, in the same terms.
  */
+/** One more aircraft that the viewer has called. */
+const GUEST = { guest: true };
 const MOMENTS = {
   'approach-right': { dir: 1, seed: 4, find: "p.phase === 'approach' && p.eta < 9", cam: [120, 4, 62], look: [0, 6, 0], fov: 30 },
   'touchdown-right': { dir: 1, seed: 4, find: "p.phase === 'rollout'", wait: 0.7, cam: [66, 3.4, -58], look: [2, 5, 0], fov: 34 },
@@ -43,6 +45,7 @@ const MOMENTS = {
   'wide-sunset': { dir: 1, seed: 9, limit: 12000, light: 'sunset', find: "p.phase === 'flare' && p.spec.id === 'b763' && p.y < 3", cam: [104, 1.6, -34], look: [0, 7, 0], fov: 32 },
   'united-final': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'approach' && p.livery === 'united' && p.eta < 5", cam: [96, 2, -52], look: [2, 5, 0], fov: 32 },
   family: { family: [['b738', 'american', 158, -446, 2.3], ['b763', 'united', 222, -478, 2.3], ['b763f', 'fedex', 306, -478, 2.3], ['a321', 'delta', 372, -446, 2.3]], from: [196, 30, -96], to: [264, 9, -470], fov: 22 },
+  'family-777': { family: [['b77w', 'cathay', 120, -452, 2.5], ['b77w', 'united', 232, -478, 2.5], ['b77w', 'american', 344, -504, 2.5]], from: [2, 15, -322], to: [214, 7, -474], fov: 36 },
   'family-max': { family: [['b37m', 'southwest', 150, -446, 2.45], ['b38m', 'american', 222, -462, 2.45], ['b39m', 'united', 300, -478, 2.45]], from: [118, 17, -318], to: [212, 6, -462], fov: 40 },
   queue: { dir: 1, seed: 4, limit: 12000, find: "p.phase === 'taxi-out' && p.waited > 4 && sim.planes.some((q) => q !== p && q.phase === 'taxi-out' && Math.hypot(q.x - p.x, q.z - p.z) < 170)", cam: [74, 15, -60], look: [-24, 2, 0], fov: 42 },
   // the loop beside runway 09C: rolling back along the runway, waiting on the loop while somebody lands, and turning round after a long landing
@@ -52,6 +55,14 @@ const MOMENTS = {
   // the ground crews at work, at a gate and at a cargo stand
   'gate-work': { dir: 1, seed: 4, limit: 6000, find: "p.phase === 'parked' && p.spec.id === 'a321' && p.phaseTime > 52 && p.stand.kind === 'passenger' && p.turnaround - p.phaseTime > 5", cam: [66, 24, 74], look: [-2, 3, 8], fov: 44 },
   'gate-wide': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'parked' && p.spec.id === 'b763' && p.phaseTime > 58 && p.turnaround - p.phaseTime > 5", cam: [70, 28, 82], look: [-2, 3, 10], fov: 46 },
+  // Cathay Pacific's 777: landing on the rear wheels of its six-wheel legs, at the gate, and in a tight corner
+  'cathay-land': { dir: 1, seed: 21, limit: 9000, ...GUEST, find: "p.phase === 'flare' && p.livery === 'cathay' && p.y < 2.2", cam: [70, 3.4, -78], look: [-2, 7, 0], fov: 46 },
+  'cathay-wheels': { dir: 1, seed: 21, limit: 9000, ...GUEST, find: "p.phase === 'flare' && p.livery === 'cathay' && p.y < 1", cam: [6, 2.2, -34], look: [-1, 3, -7], fov: 34 },
+  'cathay-off': { dir: 1, seed: 21, limit: 12000, ...GUEST, find: "p.phase === 'climb' && p.livery === 'cathay'", wait: 1.8, cam: [112, -5, 92], look: [2, 7, 0], fov: 40 },
+  'cathay-gate': { dir: 1, seed: 21, limit: 9000, ...GUEST, find: "p.phase === 'parked' && p.livery === 'cathay' && p.phaseTime > 62 && p.turnaround - p.phaseTime > 5", cam: [88, 30, 92], look: [2, 4, 8], fov: 50 },
+  'cathay-front': { dir: 1, seed: 21, limit: 9000, ...GUEST, find: "p.phase === 'parked' && p.livery === 'cathay' && p.phaseTime > 62 && p.turnaround - p.phaseTime > 5", cam: [-56, 24, -84], look: [24, 5, -4], fov: 46 },
+  'cathay-corner': { dir: 1, seed: 21, limit: 9000, ...GUEST, find: "p.phase === 'taxi-in' && p.livery === 'cathay' && Math.abs(p.x - 836) < 12 && p.z < -262 && p.z > -300", cam: [70, 60, 60], look: [0, 0, 0], fov: 46 },
+  'cathay-push': { dir: 1, seed: 21, limit: 12000, ...GUEST, find: "p.phase === 'pushback' && p.livery === 'cathay' && Math.abs(p.heading + Math.PI / 2) > 0.7", cam: [118, 12, 78], look: [4, 7, 0], fov: 38 },
   'gate-american': { dir: 1, seed: 4, limit: 30000, find: "p.phase === 'parked' && p.spec.id === 'b788' && p.phaseTime > 58 && p.turnaround - p.phaseTime > 5", cam: [78, 26, 78], look: [0, 4, 8], fov: 46 },
   'gate-front': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'parked' && p.livery === 'united' && p.stand.kind === 'passenger' && p.stand.id !== '5' && p.phaseTime > 56 && p.turnaround - p.phaseTime > 5", cam: [-50, 11, 66], look: [14, 6, 2], fov: 46 },
   'cargo-front': { dir: 1, seed: 4, limit: 9000, find: "p.phase === 'parked' && p.stand.kind === 'cargo' && p.phaseTime > 64 && p.turnaround - p.phaseTime > 5", cam: [-30, 12, -74], look: [22, 6, 0], fov: 48 },
@@ -70,6 +81,9 @@ const MOMENTS = {
 const VIEWS = {
   // side-on through a long lens, from the left and from the right, for comparing with photographs
   left: { cam: [5, 7, -330], look: [5, 7.4, 0], fov: 7.6 }, right: { cam: [5, 7, 205], look: [5, 7.4, 0], fov: 12.2 },
+  // the same for the 777, which is longer
+  'long-left': { cam: [0, 9, -330], look: [0, 10.5, 0], fov: 9.6 }, 'long-right': { cam: [0, 9, 330], look: [0, 10.5, 0], fov: 9.6 }, 'long-tail': { end: true, cam: [-46, 10, -46], look: [9, 12.5, 0], fov: 30 }, 'long-quarter': { cam: [98, 7, -74], look: [2, 8, 0], fov: 32 }, 'long-nose': { cam: [84, 8, -36], look: [38, 7.5, 0], fov: 26 },
+  'long-apu': { end: true, cam: [-6, 9, -10], look: [0.9, 8.6, 0], fov: 22 }, 'long-apu-right': { end: true, cam: [-6, 9, 10], look: [0.9, 8.6, 0], fov: 22 }, 'long-name': { cam: [30, 9.5, -40], look: [30, 8.2, 0], fov: 30 }, 'long-fin': { end: true, cam: [6, 14, -60], look: [6, 14.5, 0], fov: 17 },
   side: { cam: [6, 7, -112], look: [2, 7, 0], fov: 32 }, quarter: { cam: [76, 6, -62], look: [4, 6.5, 0], fov: 32 }, nose: { cam: [58, 6.5, -24], look: [25, 6, 0], fov: 26 },
   wing: { cam: [-34, 13, -44], look: [0, 5, -14], fov: 34 }, gear: { cam: [16, 1.7, -24], look: [0, 3, -4], fov: 26 }, tail: { cam: [-74, 9, -44], look: [-22, 10, 0], fov: 30 },
   // the outlet of the small engine in the tail; distances count from the end of the body
@@ -157,7 +171,7 @@ try {
         camera.fov = fov; camera.near = from[1] > 150 ? 20 : 0.2; camera.up.set(0, 1, 0); camera.position.set(...from); camera.lookAt(...to);
         focus.center.set(...to); focus.radius = m.radius ?? 90; focus.height = 30; aim = camera.position.distanceTo(new THREE.Vector3(...to));
       } else {
-        if (m.hangar) sim.requestHangar();
+        if (m.hangar) sim.requestHangar(); if (m.guest) sim.requestWide();
         const test = new Function('p', 'sim', `return ${m.find}`);
         let p;
         if (!view.skip(m.limit ?? 4000, () => !!(p = sim.planes.find((q) => test(q, sim))))) return { text: 'moment never came' };

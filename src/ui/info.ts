@@ -92,7 +92,7 @@ export function news(sim: Traffic): string[] {
   if (event) out.push(event);
   if (sim.turningTo) out.push(`The wind has turned. ${left ? `${left} aircraft ${left === 1 ? 'finishes' : 'finish'} first, then traffic runs the other way` : 'Traffic now runs the other way'}`);
   if (sim.wantHangar) out.push('The next aircraft that can will go to a hangar');
-  if (sim.wantWide) out.push('American’s 787 has been called');
+  if (sim.wantWide) out.push(`${AIRLINES[sim.wantWide.livery].name}’s ${SPECS[sim.wantWide.id].name.replace('Boeing ', '')} has been called`);
   if (sim.wantMax) out.push(`A ${SPECS[sim.wantMax].name.replace('Boeing ', '')} has been called`);
   return out;
 }

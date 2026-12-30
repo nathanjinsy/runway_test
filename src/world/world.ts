@@ -39,10 +39,11 @@ const KINDS: readonly (readonly [TypeId, LiveryId])[] = [
   ['a321', 'american'], ['b738', 'american'], ['b763', 'united'], ['b788', 'american'], ['a321', 'united'], ['b738', 'united'],
   ['a321', 'delta'], ['b738', 'delta'], ['b763', 'delta'], ['b763f', 'fedex'], ['b763fw', 'ups'],
   ['b37m', 'southwest'], ['b38m', 'southwest'], ['b38m', 'american'], ['b38m', 'united'], ['b39m', 'united'],
+  ['b77w', 'cathay'], ['b77w', 'united'], ['b77w', 'american'],
 ];
 /** UPS flies the freighter with raised wing tips, FedEx without. */
 export const modelOf = (type: Spec['id'], livery: LiveryId): TypeId => (type === 'b763f' && livery === 'ups' ? 'b763fw' : type);
-const SHADES: readonly TypeId[] = ['a321', 'b738', 'b763', 'b788', 'b37m', 'b38m', 'b39m'];
+const SHADES: readonly TypeId[] = ['a321', 'b738', 'b763', 'b788', 'b37m', 'b38m', 'b39m', 'b77w'];
 /** Circles along a landing light: metres ahead, and radius. */
 const REACH = [[100, 135], [320, 320], [660, 690]] as const;
 const shadeColumn = (id: TypeId) => Math.max(0, SHADES.indexOf(id.slice(0, 4) as TypeId));

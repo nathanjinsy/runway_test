@@ -4,7 +4,7 @@ import { clamp, coarse, glide, smooth, type Noises } from './noise';
 
 /** The fan of each engine: turns per second at full power, and number of blades. Together they give the pitch of the whine. */
 const FANS: Record<Spec['id'], { turns: number; blades: number; size: number }> = {
-  a321: { turns: 65, blades: 18, size: 1 }, b738: { turns: 86, blades: 24, size: 1 }, b37m: { turns: 76, blades: 18, size: 1 }, b38m: { turns: 76, blades: 18, size: 1 }, b39m: { turns: 76, blades: 18, size: 1 }, b763: { turns: 55, blades: 38, size: 1.3 }, b763f: { turns: 55, blades: 38, size: 1.3 }, b788: { turns: 43, blades: 18, size: 1.15 },
+  a321: { turns: 65, blades: 18, size: 1 }, b738: { turns: 86, blades: 24, size: 1 }, b37m: { turns: 76, blades: 18, size: 1 }, b38m: { turns: 76, blades: 18, size: 1 }, b39m: { turns: 76, blades: 18, size: 1 }, b763: { turns: 55, blades: 38, size: 1.3 }, b763f: { turns: 55, blades: 38, size: 1.3 }, b788: { turns: 43, blades: 18, size: 1.15 }, b77w: { turns: 42, blades: 22, size: 1.5 },
 };
 /** Sound needs time to arrive. Far away that would only confuse, so the delay grows no further than this many metres. */
 const LATEST = 380, SPEED_OF_SOUND = 343;
